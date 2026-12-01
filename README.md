@@ -4,7 +4,7 @@
 
 <h1 align="center"><b>ciscopktrewind</b></h1>
 
-<p align="center"><b>Undo for Cisco IOS configs.</b> Automatic snapshots of every config change, and a restore that proves it worked.</p>
+<p align="center"><b>Undo for Cisco Packet Tracer labs. Break a router, unplug the wrong cable, mistype a PC's IP: ciscopktrewind saved the lab before every change, takes back exactly that one mistake, and checks it worked.</p>
 
 <p align="center">
   <img src="docs/demo/demo.gif" width="800" alt="Demo: a student breaks R1 in its CLI tab; ciscopktrewind names the command, shows the typo, and undoes it">
