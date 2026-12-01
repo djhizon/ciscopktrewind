@@ -17,7 +17,7 @@ TESTED = {
     "packet_tracer_min": (8, 2),               # the extension's own minimum (its README)
     "bridge": "0.12",                          # packet-tracer-mcp, pinned in pyproject
 }
-INSTALL = 'pipx install --force "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"'
+INSTALL = 'pipx install --force "ciscopktrewind[pt]"'
 
 
 @dataclass(frozen=True)

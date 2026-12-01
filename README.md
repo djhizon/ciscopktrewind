@@ -25,17 +25,15 @@ You need Python 3.11 or newer ([python.org](https://www.python.org/downloads/); 
 **Easiest: one command** (pipx keeps it in its own space and puts `ciscopktrewind` on your PATH)
 
 ```bash
-pipx install "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"
+pipx install "ciscopktrewind[pt]"
 ```
 
 No pipx yet? Mac: `brew install pipx && pipx ensurepath`. Windows:
 `py -m pip install --user pipx` then `py -m pipx ensurepath`. Close and reopen the terminal.
 
-**Or with plain pip**
+**Or with plain pip:** `pip install "ciscopktrewind[pt]"`
 
-```bash
-pip install "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"
-```
+**Or the latest, not yet released:** `pipx install "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"`
 
 **Or from a clone** (if you want the code)
 
