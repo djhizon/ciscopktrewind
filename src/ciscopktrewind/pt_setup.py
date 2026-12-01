@@ -126,7 +126,7 @@ def running_app_paths(platform: str = sys.platform, run=subprocess.run) -> list[
     out: list[Path] = []
     try:
         if platform == "darwin":
-            r = _run(run, ["ps", "-axo", "comm="])
+            r = _run(run, ["ps", "-axww", "-o", "comm="])
             for line in (r.stdout or "").splitlines():
                 line = line.strip()
                 if line.endswith("/Contents/MacOS/PacketTracer"):

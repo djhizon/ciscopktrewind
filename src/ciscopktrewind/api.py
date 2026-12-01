@@ -2153,7 +2153,10 @@ def _process_command(pid: int) -> str | None:
         return _windows_command_line(pid)
     import subprocess
     try:
-        r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5)
+        # -ww: never cut the line at the terminal width (procps truncates when not on a tty, which
+        # would hide the "start" of a watcher run from a long virtualenv path).
+        r = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
+                           timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() or None

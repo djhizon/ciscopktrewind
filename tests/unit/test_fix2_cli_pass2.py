@@ -50,7 +50,11 @@ def test_stop_never_signals_an_unrelated_process_that_reused_the_pid(store, monk
         r = api.stop(store=store)
         assert not sent and p.poll() is None
         assert r.code == codes.NOTHING and r.data["stopped"] is False
-        assert not path.exists()                      # the leftover lock is cleared
+        # The leftover lock no longer counts. POSIX deletes it here; Windows already sees the pid
+        # was reused (created after the lock) in lock_holder, and the next start replaces the file.
+        assert store.lock_holder("0123456789abcdef", "watch") is None
+        if sys.platform != "win32":
+            assert not path.exists()
     finally:
         p.kill()
         p.wait()
