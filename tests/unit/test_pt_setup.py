@@ -49,7 +49,8 @@ def test_installs_after_asking_and_checks_the_fingerprint(tmp_path):
     code, out, asked, ext = run(tmp_path)
     assert asked and "Mats2208" in out
     assert (ext / "MCPControlCenter" / "MCPControlCenter.pts").read_bytes() == GOOD
-    assert "restart Packet Tracer" in out
+    assert "1. Quit and reopen Packet Tracer" in out and "3. Run: ciscopktrewind setup" in out
+    assert code == 0 and "Connected" not in out          # stops after installing: no failed connect
 
 
 def test_declining_installs_nothing(tmp_path):
@@ -63,7 +64,7 @@ def test_wrong_fingerprint_is_never_installed(tmp_path):
 
 
 def test_unwritable_folder_falls_back_to_manual_steps_without_elevating(tmp_path):
-    code, out, _, _ = run(tmp_path, writable=False)
+    code, out, _, _ = run(tmp_path, writable=False, fail_connect="not connected")
     assert code == 1
     assert (tmp_path / "Downloads" / "MCPControlCenter.pts").read_bytes() == GOOD
     assert "Configure PT Script Modules" in out
@@ -122,16 +123,20 @@ def test_repair_reinstalls_even_when_present(tmp_path):
 
 def test_version_problems_are_shown_with_their_fix(tmp_path):
     from ciscopktrewind import compat
-    check = lambda installs: [compat.check_python((3, 13)), compat.check_bridge("0.13.1")]
+    check = lambda installs: [compat.check_python((3, 13)),
+                              compat.check_interpreter(r"C:\Users\s\AppData\Local\Microsoft\WindowsApps\python.exe")]
     code, out, asked, _ = run(tmp_path, installed=True, check=check)
-    assert "Version check:" in out and "packet-tracer-mcp 0.13.1 (won't work)" in out and "pipx install --force" in out
-    assert "Python" not in out.split("Version check:")[1].split("Connected")[0]
+    assert "Version check:" in out and "WindowsApps" in out and "(won't work)" in out
+    assert "Install Python from python.org, then reinstall" in out and "pipx install --force" in out
+    assert "Python: 3.13" not in out                  # rows that are fine aren't repeated
 
 
 def test_findings_reads_the_installed_extension(tmp_path):
     ext = tmp_path / "ext"
     (ext / "MCPControlCenter").mkdir(parents=True)
     (ext / "MCPControlCenter" / "MCPControlCenter.pts").write_bytes(GOOD)
-    got = {f.part: f.verdict for f in pt_setup.findings([PTInstall("9.0.0", ext)], (3, 12), "0.12.0")}
-    assert got == {"Python": "tested", "Packet Tracer": "tested", "PT extension": "tested",
-                   "Packet Tracer link": "tested"}
+    info = {"platform": "darwin", "release": "15.7", "machine": "arm64", "executable": "/usr/bin/python3",
+            "python": [3, 12, 1], "base": []}
+    got = {f.part: f.verdict for f in pt_setup.findings([PTInstall("9.0.0", ext)], (3, 12), info)}
+    assert got == {"System": "tested", "Python": "tested", "Python program": "tested", "Packet Tracer": "tested",
+                   "PT extension": "tested", "Packet Tracer link": "tested"}

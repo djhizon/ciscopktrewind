@@ -8,7 +8,7 @@ Status: accepted (2026-12-01)
 
 ## Decision
 
-Save points are `fileSaveToBytes()` bytes (read in 150 KB slices to stay under the bridge's 1 MiB reply limit) written by ciscopktrewind into the private store, with a manifest (sha256, reason, each router/switch's snapshot id). A rewind always takes a save point of the current lab first, refuses a file that doesn't match its fingerprint, writes a **copy** next to the student's file and opens that, then checks every router and switch against the manifest. `fileSaveAs*` is never used.
+Save points are `fileSaveToBytes()` bytes (read in 150 KB slices to stay under the bridge's 1 MiB reply limit) written by ciscopktrewind into the private store, with a manifest (sha256, reason, label, the lab file, device keys, each device's snapshot and facts ids, and the topology id). A rewind always takes a save point of the current lab first, refuses a file that doesn't match its fingerprint, writes a **copy** next to the student's file and opens that, then checks every device's config or settings and the canvas against the manifest. `fileSaveAs*` is never used.
 
 ## Consequences
 

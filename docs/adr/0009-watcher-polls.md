@@ -8,7 +8,7 @@ Students type in PT's CLI tab, which no tool call sees, so hooking into tool cal
 
 ## Decision
 
-`ciscopktrewind pt watch` reads each device about once a second and saves a snapshot whenever the state hash changes.
+`ciscopktrewind start` reads the whole lab about once a second and records a change whenever a device's state or the canvas changes. (The older per-device `ciscopktrewind pt watch` still works the same way.)
 
 ## Consequences
 

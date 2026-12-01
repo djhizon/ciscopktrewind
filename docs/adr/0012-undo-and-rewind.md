@@ -2,9 +2,11 @@
 
 Status: accepted (2026-12-01)
 
+Partly superseded by [0018](0018-rewind-only-and-accepted-limitations.md): in 0.3, undo covers hosts, services and the canvas; 0018 lists what stays rewind only.
+
 ## Context
 
-The user wants an undo for every interaction in Packet Tracer. Some state can be read and written precisely (IOS configs, VLANs; PC and server settings and cables were measured as restorable too); much cannot (deleted devices, modules, wireless settings, notes, IoT programs).
+The user wants an undo for every interaction in Packet Tracer. Some state can be read and written precisely (IOS configs, VLANs; PC and server settings and cables were measured as restorable too); much cannot (deleted devices, modules, wireless settings, IoT programs).
 
 ## Decision
 

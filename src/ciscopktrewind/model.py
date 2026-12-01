@@ -7,7 +7,13 @@ Types for applying and verifying arrive with the modules that produce them
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Union
+
+# One setting of a non-IOS device or service, e.g. ("port.FastEthernet0.ip", "192.168.1.50").
+# Values are JSON scalars; lists are stored as canonical JSON text. Keys and their meaning
+# are defined in facts.py (SCHEMA). `Facts` is always sorted by key, keys unique.
+FactValue = Union[str, int, bool]
+Facts = tuple[tuple[str, FactValue], ...]
 
 
 @dataclass(frozen=True)
@@ -18,8 +24,8 @@ class ConfigNode:
     several lines, delimiters included (e.g. "banner motd ^CHello\\nWorld^C").
     """
 
-    text: str
-    children: tuple[ConfigNode, ...] = ()
+    text: str = field(repr=False)            # may hold a secret: never in a repr or log
+    children: tuple[ConfigNode, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
@@ -67,6 +73,11 @@ class Snapshot:
     source: str
     origin: Literal["captured", "imported"]
     taken_at: str
+    # 0.3: settings of PCs, servers and services (facts.py). Empty for routers and
+    # switches and for every 0.1/0.2 snapshot, whose ids and file format stay unchanged
+    # (format 1). A snapshot with facts is stored as format 2 with a different id
+    # domain (store.py). May hold secrets (FTP/email passwords, NTP key): never in a repr.
+    facts: Facts = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
@@ -83,8 +94,8 @@ class Step:
 
     phase: int
     parent: tuple[str, ...]
-    line: str
-    children: tuple[ConfigNode, ...] = ()
+    line: str = field(repr=False)            # may hold a secret: never in a repr or log
+    children: tuple[ConfigNode, ...] = field(default=(), repr=False)
     reason: str = ""
 
 

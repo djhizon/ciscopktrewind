@@ -1,9 +1,9 @@
 name: fresh-install
 
 # Weekly: install ciscopktrewind the way a student would, from scratch, with the newest
-# Python and the newest dependency versions it allows, on all three systems. Catches
-# breakage from new releases before students do. Also warns when Mats2208 publishes a
-# newer packet-tracer-mcp than the one we pin (bump it only after a proof run).
+# Python, on all three systems. Catches breakage from new Python or pip releases before
+# students do. ciscopktrewind has no runtime dependencies (the connector is built in);
+# the old `[pt]` spelling must keep working, so both are installed.
 
 on:
   schedule:
@@ -20,6 +20,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.11", "3.13", "3.14"]
+        spelling: ["plain", "pt-alias"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -27,13 +28,25 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
-      - name: Install from GitHub, as the README says (no cache, newest allowed versions)
+      - name: Install from GitHub, as the README says (no cache)
         shell: bash
         run: |
           python -m pip install --upgrade pip pipx
-          python -m pipx install "ciscopktrewind[pt] @ git+https://github.com/${{ github.repository }}@${{ github.sha }}"
+          if [ "${{ matrix.spelling }}" = "plain" ]; then
+            spec="ciscopktrewind @ git+https://github.com/${{ github.repository }}@${{ github.sha }}"
+          else
+            spec="ciscopktrewind[pt] @ git+https://github.com/${{ github.repository }}@${{ github.sha }}"
+          fi
+          python -m pipx install "$spec"
           python -m pipx runpip ciscopktrewind check
-          python -m pipx runpip ciscopktrewind show packet-tracer-mcp
+      - name: Nothing else was installed (zero runtime dependencies)
+        shell: bash
+        run: |
+          python -m pipx runpip ciscopktrewind list --format=freeze > installed.txt
+          cat installed.txt
+          if grep -i -v -E '^(ciscopktrewind|pip|setuptools|wheel)[=@ ]' installed.txt; then
+            echo "::error::ciscopktrewind pulled in runtime dependencies"; exit 1
+          fi
       - name: The command starts and checks versions (no Packet Tracer here)
         shell: bash
         timeout-minutes: 5
@@ -41,24 +54,32 @@ jobs:
           bin="$(python -m pipx environment --value PIPX_BIN_DIR)"
           "$bin/ciscopktrewind" --help
           "$bin/ciscopktrewind" status
-      - name: Full test suite on fresh, newest dependencies
+      - name: Full test suite on fresh, newest dev dependencies
+        if: matrix.spelling == 'plain'
         shell: bash
         run: |
-          python -m pip install --no-cache-dir --upgrade ".[dev,pt]"
-          python -c "from packet_tracer_mcp.infrastructure.execution import bridge_token, live_bridge"
+          python -m pip install --no-cache-dir --upgrade ".[dev]"
+          python -m pyflakes src tests proof
           python -m pytest
 
   upstream:
+    # Informational only: since 0.3 nothing depends on packet-tracer-mcp at runtime. What
+    # matters is the extension pin (pt_setup.EXTENSION, by sha256); this says when Mats2208
+    # publishes something new, so a proof run can decide whether to move the pin.
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Is there a newer packet-tracer-mcp than the pinned 0.12?
+      - name: Is there a newer MCP-Packet-Tracer release than the pinned extension v0.12.0?
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          latest=$(python -m pip index versions packet-tracer-mcp 2>/dev/null | head -1 | sed -E 's/.*\((.*)\).*/\1/')
-          echo "latest packet-tracer-mcp: $latest"
+          latest=$(gh release view --repo Mats2208/MCP-Packet-Tracer --json tagName --jq .tagName 2>/dev/null || echo unknown)
+          pypi=$(python -m pip index versions packet-tracer-mcp 2>/dev/null | head -1 | sed -E 's/.*\((.*)\).*/\1/')
+          echo "latest extension release: $latest; latest packet-tracer-mcp on PyPI: $pypi (dev/interop tests only)"
           case "$latest" in
-            0.12|0.12.*) echo "pin is current" ;;
-            *) echo "::warning::packet-tracer-mcp $latest is out; ciscopktrewind pins 0.12.x. Run the proof suite on it, then bump the pin, EXTENSION in pt_setup.py and compat.TESTED." ;;
+            v0.12.0|unknown) echo "extension pin is current (or the check couldn't tell)" ;;
+            *) echo "::notice::MCP-Packet-Tracer $latest is out; ciscopktrewind installs v0.12.0. Run the proof suite on it before moving EXTENSION in pt_setup.py and compat.TESTED." ;;
           esac

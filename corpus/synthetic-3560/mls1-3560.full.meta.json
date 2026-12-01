@@ -1,0 +1,18 @@
+{
+  "device": "MLS1",
+  "model": "3560-24PS",
+  "serial": "SYNTHETIC",
+  "hostname": "MLS1",
+  "source": "SYNTHETIC: hand-built by package H from the real PT 9.0.0 capture corpus/pt-9.0.0/mls1-3560.l3.running-config.txt; replace with a real capture",
+  "captured": "never",
+  "vlans": [
+    {"number": 1, "name": "default"},
+    {"number": 10, "name": "STAFF"},
+    {"number": 20, "name": "GUEST"},
+    {"number": 99, "name": "NATIVE"},
+    {"number": 1002, "name": "fddi-default"},
+    {"number": 1003, "name": "token-ring-default"},
+    {"number": 1004, "name": "fddinet-default"},
+    {"number": 1005, "name": "trnet-default"}
+  ]
+}

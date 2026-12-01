@@ -1,6 +1,8 @@
 # 0007. PT access is injected; packet-tracer-mcp is an optional extra
 
-Status: accepted (2026-12-01)
+Status: superseded (2026-12-01)
+
+Superseded by [0015](0015-sealed-requests-built-in-connector.md): 0.3 has a built-in connector; `[pt]` is an empty alias.
 
 ## Context
 

@@ -27,10 +27,10 @@ def test_extension(state, verdict, fix):
     assert f.verdict == verdict and fix in f.fix
 
 
-@pytest.mark.parametrize("v, verdict", [("0.12.0", "tested"), ("0.12.3", "tested"), ("0.13.0", "won't work"),
-                                        ("0.120.0", "won't work"), (None, "won't work")])
-def test_bridge(v, verdict):
-    assert compat.check_bridge(v).verdict == verdict
+def test_connector_is_built_in():
+    f = compat.check_connector()
+    assert (f.part, f.found, f.verdict) == ("Packet Tracer link", "built in", "tested")
+    assert not hasattr(compat, "check_bridge")      # packet-tracer-mcp is no longer a runtime part
 
 
 def test_report_marks_and_fixes():
@@ -44,6 +44,7 @@ def test_tested_table_matches_the_pins():
     import tomllib
     from pathlib import Path
     from ciscopktrewind.pt_setup import EXTENSION
-    py = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
-    pin = next(d for d in py["project"]["optional-dependencies"]["pt"] if d.startswith("packet-tracer-mcp"))
-    assert f">={compat.TESTED['bridge']}," in pin and EXTENSION["version"].lstrip("v").startswith(compat.TESTED["bridge"])
+    py = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert py["project"]["dependencies"] == []
+    assert py["project"]["optional-dependencies"]["pt"] == []          # an empty alias for old instructions
+    assert compat.TESTED["extension"] == EXTENSION["version"]

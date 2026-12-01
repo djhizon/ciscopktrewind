@@ -1,9 +1,10 @@
 """Is this computer's mix of versions one we know works? Plain-words verdicts.
 
-Checked: Python, Packet Tracer, the MCP Control Center extension inside Packet
-Tracer, and the packet-tracer-mcp package that talks to it. Each gets "tested",
-"should work" or "won't work", and a command that fixes it. Update TESTED whenever
-a proof run passes on a new version (proof/run_pt.py, run_v01.py, run_v02.py).
+Checked: the operating system, the Python program (path, version, CPU), Packet Tracer,
+the MCP Control Center extension inside Packet Tracer, and our built-in connector that
+talks to it. Each gets "tested", "should work" or "won't work", and a command that
+fixes it. Update TESTED (and README's "Tested with" table: a test keeps them equal)
+whenever a proof run passes on a new version (proof/run_pt.py, run_v01.py, run_v02.py).
 Pure: everything it looks at is passed in, so it's tested offline.
 """
 
@@ -15,9 +16,15 @@ TESTED = {
     "python": ((3, 11), (3, 12), (3, 13), (3, 14)),   # CI on Linux, macOS, Windows
     "packet_tracer": ("9.0.0",),               # proof runs (macOS)
     "packet_tracer_min": (8, 2),               # the extension's own minimum (its README)
-    "bridge": "0.12",                          # packet-tracer-mcp, pinned in pyproject
+    "extension": "v0.12.0",                    # pt_setup.EXTENSION, pinned by sha256
+    # Owner's decision (plan-v03): Windows is "tested in CI"; Linux "should work".
+    "os": {"darwin": "tested", "win32": "tested", "linux": "should work"},
 }
-INSTALL = 'pipx install --force "ciscopktrewind[pt]"'
+INSTALL = "pipx install --force ciscopktrewind"
+STORE_PYTHON_FIX = "Install Python from python.org, then reinstall: " + INSTALL
+
+_OS_NAMES = {"darwin": "macOS", "win32": "Windows", "linux": "Linux"}
+_OS_NOTES = {"win32": " (tested in CI)"}   # macOS: proof runs on real Packet Tracer
 
 
 @dataclass(frozen=True)
@@ -37,6 +44,42 @@ def _nums(version: str) -> tuple[int, ...]:
     return tuple(out)
 
 
+def check_os(platform: str, release: str = "", machine: str = "") -> Finding:
+    """`platform` is sys.platform; `release` e.g. "15.7" or "11"; `machine` the CPU (arm64, x86_64, AMD64)."""
+    key = "linux" if platform.startswith("linux") else platform
+    name = _OS_NAMES.get(key, platform)
+    found = " ".join(x for x in (name, release) if x) + (f" on {machine}" if machine else "")
+    verdict = TESTED["os"].get(key)
+    if verdict is None:
+        return Finding("System", found, "should work", "not tested on this system; Packet Tracer runs on "
+                       "macOS, Windows and Linux")
+    if verdict == "should work":
+        return Finding("System", found, verdict, "not tested on real Packet Tracer yet; tell the maintainer "
+                       "how it goes: ciscopktrewind selftest")
+    return Finding("System", found + _OS_NOTES.get(key, ""), verdict)
+
+
+def is_store_python(*paths: str) -> bool:
+    """True for the Microsoft Store's Python (it lives under WindowsApps and can't be used by pipx
+    reliably: its sandbox hides files from Packet Tracer and other programs)."""
+    for p in paths:
+        low = (p or "").replace("/", "\\").lower()
+        if "\\windowsapps\\" in low or "pythonsoftwarefoundation.python" in low:
+            return True
+    return False
+
+
+def check_interpreter(executable: str, machine: str = "", base: tuple[str, ...] = ()) -> Finding:
+    """Which Python program runs ciscopktrewind (several Pythons on one computer are common).
+    `base`: sys.base_prefix / sys._base_executable, to see through a pipx or venv."""
+    found = executable or "unknown"
+    if machine:
+        found += f" ({machine})"
+    if is_store_python(executable, *base):
+        return Finding("Python program", found, "won't work", STORE_PYTHON_FIX)
+    return Finding("Python program", found, "tested")
+
+
 def check_python(version: tuple[int, int]) -> Finding:
     found = f"{version[0]}.{version[1]}"
     if version in TESTED["python"]:
@@ -44,7 +87,8 @@ def check_python(version: tuple[int, int]) -> Finding:
     if version > TESTED["python"][-1]:
         return Finding("Python", found, "should work", "newer than the tested 3.11-3.14; "
                        "if something breaks, install Python 3.14 and reinstall")
-    return Finding("Python", found, "won't work", "install Python 3.11 or newer from python.org, then reinstall")
+    return Finding("Python", found, "won't work", "install Python 3.11 or newer from python.org, then reinstall: "
+                   + INSTALL)
 
 
 def check_packet_tracer(version: str | None) -> Finding:
@@ -71,13 +115,9 @@ def check_extension(state: str, pinned: str) -> Finding:
     return Finding("PT extension", "not installed", "won't work", "ciscopktrewind setup")
 
 
-def check_bridge(version: str | None) -> Finding:
-    if version is None:
-        return Finding("Packet Tracer link", "not installed", "won't work", INSTALL)
-    if version == TESTED["bridge"] or version.startswith(TESTED["bridge"] + "."):
-        return Finding("Packet Tracer link", f"packet-tracer-mcp {version}", "tested")
-    return Finding("Packet Tracer link", f"packet-tracer-mcp {version}", "won't work",
-                   f"it must be {TESTED['bridge']}.x: {INSTALL}")
+def check_connector() -> Finding:
+    """The link to Packet Tracer is built in since 0.3 (no packet-tracer-mcp needed)."""
+    return Finding("Packet Tracer link", "built in", "tested")
 
 
 def report(findings: list[Finding], only_problems: bool = False) -> list[str]:

@@ -1,27 +1,33 @@
 [build-system]
-requires = ["setuptools>=69"]
+# >=77: the `license = "MIT"` string and `license-files` (PEP 639).
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ciscopktrewind"
-version = "0.2.0"
+# Single source: ciscopktrewind.__version__ (release.yml checks the tag against it).
+dynamic = ["version"]
 description = "Snapshots and verified rollback for Cisco IOS configs, for labs where a typo shouldn't cost an afternoon."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "djhizon" }]
-# Zero runtime dependencies, on purpose (docs/architecture-plan.md, ADR 1).
+# Zero runtime dependencies, on purpose (docs/architecture-plan.md, ADR 1). Since 0.3 the
+# connector to Packet Tracer is built in (transports/bridge_host.py).
 dependencies = []
 
 [project.scripts]
 ciscopktrewind = "ciscopktrewind.cli:main"
 
 [project.optional-dependencies]
-# Live Packet Tracer commands (`ciscopktrewind pt ...`). Pinned narrowly: we use the
-# bridge modules inside packet-tracer-mcp, which are not a public API.
-pt = ["packet-tracer-mcp>=0.12,<0.13"]
-dev = ["pytest>=8", "hypothesis>=6.100", "pyflakes>=3"]
+# Kept, empty, so `pipx install "ciscopktrewind[pt]"` from 0.1/0.2 instructions still works.
+pt = []
+# packet-tracer-mcp only for the interop tests (our bridge and his share a port and token).
+dev = ["pytest>=8", "hypothesis>=6.100", "pyflakes>=3", "packet-tracer-mcp>=0.12,<0.13"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ciscopktrewind.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

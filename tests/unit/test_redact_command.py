@@ -16,6 +16,12 @@ from ciscopktrewind.redact import REDACTED, redact_command
     ("ip ospf authen s3cr3t", "s3cr3t"),
     ("crypto isakmp key sharedkey address 10.0.0.2", "sharedkey"),
     ("no username bob password letmein", "letmein"),
+    ("cr isa k SECRET add 10.0.0.2", "SECRET"),
+    ("cry isa k SECRET add 10.0.0.2", "SECRET"),
+    ("nei 10.0.0.2 pa SECRET", "SECRET"),
+    ("neighbor 10.0.0.2 password SECRET", "SECRET"),
+    ("neighbor 10.0.0.2 pa 7 SECRET", "SECRET"),
+    ("no nei 10.0.0.2 pa SECRET", "SECRET"),
 ])
 def test_typed_secrets_are_hidden(typed, secret):
     out = redact_command(typed)

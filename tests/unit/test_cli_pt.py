@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ciscopktrewind import cli
+from ciscopktrewind import cli, codes
 from ciscopktrewind.model import DeviceIdentity
 from ciscopktrewind.transports import CommandResult, DeviceState, TransportError
 
@@ -123,5 +123,5 @@ def test_missing_extra_is_a_one_line_error(monkeypatch, capsys):
     def no_extra(name):
         raise TransportError("live Packet Tracer commands need the optional extra: pip install 'ciscopktrewind[pt]'")
     monkeypatch.setattr(cli, "_connect_pt", no_extra)
-    assert cli.main(["pt", "snapshot", "R1"]) == 1
+    assert cli.main(["pt", "snapshot", "R1"]) == codes.UNREACHABLE   # 0.3: exit codes per codes.py
     assert "ciscopktrewind[pt]" in capsys.readouterr().err

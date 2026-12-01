@@ -40,6 +40,7 @@ class Movie:
         self.lines: list[tuple[str, str, bool]] = []      # (text, colour, bold)
         self.caption = ""
         self.inset: list[str] | None = None
+        self.inset_title = "Meanwhile, R1's CLI tab in Packet Tracer:"
 
     def frame(self, ms: int) -> None:
         img = Image.new("RGB", (W, H), BG)
@@ -73,7 +74,7 @@ class Movie:
     def _inset(self, d):
         x0, y0, x1 = W - 470, H - 210, W - 40
         d.rounded_rectangle((x0, y0, x1, H - 40), 10, fill="#0b0f14", outline=YELLOW, width=2)
-        d.text((x0 + 14, y0 + 10), "Meanwhile, R1's CLI tab in Packet Tracer:", font=SMALL, fill=YELLOW)
+        d.text((x0 + 14, y0 + 10), self.inset_title, font=SMALL, fill=YELLOW)
         for i, ln in enumerate(self.inset[-6:]):
             d.text((x0 + 14, y0 + 36 + i * 20), ln, font=MONO, fill=TEXT)
 
@@ -89,7 +90,8 @@ class Movie:
         colour, bold = DIM, False
         if "(checked)" in line:
             colour, bold = GREEN, True
-        elif "(you typed" in line:
+        elif "(you typed" in line or (len(line) > 9 and line[2] == ":" and line[5] == ":" and line[:2].isdigit()
+                                      and not line[9:].lstrip().startswith(("R1:", "PC1: R1"))):
             colour, bold = YELLOW, True
         elif "% Invalid" in line or line.strip() == "^":
             colour, bold = "#f85149", True
@@ -108,9 +110,11 @@ class Movie:
 
 def build(session: dict) -> Movie:
     m = Movie()
+    captions = session.get("captions", CAPTIONS)
+    m.inset_title = session.get("inset_title", m.inset_title)
     for step in session["steps"]:
         cmd = step["command"]
-        m.caption = next((c for k, c in CAPTIONS.items() if cmd.startswith(k)), "")
+        m.caption = next((c for k, c in captions.items() if cmd.startswith(k)), "")
         if m.lines:
             m.lines.append(("", DIM, False))
         m.type(cmd)
@@ -120,19 +124,20 @@ def build(session: dict) -> Movie:
             for ln in out[:head]:
                 m.print(ln, 250)
             m.frame(900)
-            m.caption = "2  Meanwhile, a student breaks R1 in its CLI tab"
+            m.caption = session.get("student_caption", "2  Meanwhile, a student breaks R1 in its CLI tab")
             out = out[head - 2:]                                  # out[2:] below = what came after
             m.inset = []
             m.frame(500)
             for prompt, typed in step["student"]:
                 m.inset.append(prompt)
                 for i in list(range(0, len(typed), 3)) + [len(typed)]:
-                    m.inset[-1] = f"{prompt}{typed[:i]}"          # as PT shows it: no space
+                    sep = " " if prompt.endswith(":") else ""
+                    m.inset[-1] = f"{prompt}{sep}{typed[:i]}"     # CLI prompts as PT shows them: no space
                     m.frame(40)
                 m.frame(260)
             m.frame(700)
             m.inset = None
-            m.caption = "2  ...saved within a second, with what they typed"
+            m.caption = session.get("after_caption", "2  ...saved within a second, with what they typed")
             for ln in out[2:]:
                 m.print(ln, 300)
             m.frame(2200)

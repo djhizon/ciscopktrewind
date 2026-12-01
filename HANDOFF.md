@@ -184,3 +184,79 @@ Operational note: the bridge can drop briefly (the bridge log showed "waiting fo
   then runs the queued call late. The watcher survives it and flags console gaps, but changes during a stall get
   "cause unknown", and an unsaved change made and lost inside one stall can't be kept. Needs a spike (S13): cause,
   frequency with/without a second client (e.g. Mats2208's MCP), and whether shorter reads help.
+
+## 0.3 spikes S8/S9 (2026-12-01)
+
+- Reflection works: `for (k in obj)` + `Object.getOwnPropertyNames(prototype chain)` lists real PT methods.
+  Full lists saved in `docs/pt-api-methods.json` (`spikes/spike_s8_reflect.py`).
+- S8 PC DNS: `pc.getProcess('DnsClientProcess').getServerIp()` / `setServerIp(ip)` (not on the port).
+- S9 (`spikes/spike_s9_roundtrip.py`): 34/34 settings change, read back, and restore EXACTLY on PT 9.0.0:
+  PC IP+mask, gateway, DHCP flag, DNS server, IPv6 enabled / auto-config / address list, firewall v4/v6,
+  MTU, bandwidth/duplex auto, MAC, port power, device name, position, power; server DNS service + A/CNAME
+  records (`getRrFromNameServerDbAt(i)` -> {name, ipAddress|hostName, pduType DnsRrA|DnsRrCname}),
+  HTTP/HTTPS on/off, page contents, FTP on/off + users (name, password, permissions), SMTP/POP3 on/off,
+  email domain, NTP on/auth/key/md5, Syslog on, TFTP on, RADIUS port.
+- Web pages listable: `getProcess('FileManager').getFileSystem('http:')` -> getFileCount/getFileAt(i).getName().
+  `ftp:` and `tftp:` file systems list too (35 files each).
+- Email accounts: `getAllEmailAcctAsStrings()` -> "user:password,..."; `addUser` returns false if it exists;
+  NO remove method found -> removing an added account = rewind only.
+- Not reachable: AAA client list (Radius/Tacacs processes expose only the RADIUS port), desktop firewall
+  rules (only on/off), IoT registration, wireless client security -> rewind only.
+
+## 0.3 spike S14: canvas (2026-12-01, spikes/spike_s14_canvas.py + follow-up)
+
+- Cables: lw.createLink / lw.deleteLink round-trip exactly for straight (8100) and cross (8101). Console: created
+  with 8108, reads back as "8102"; createLink(...,8102) FAILS. port.deleteLink() also works.
+- lw.removeDevice(name): device gone, its cables gone. New devices boot: call d.skipBoot() before commands.
+- Copy-paste (file.duplicateDevice): new name "PC9(1)" and a new unique serial. Serials of 2911/2960/3560 end in "-".
+- Notes: lw.addNote(x,y,0,text) -> id; getCanvasNoteText / changeNoteText / getCanvasItemX,Y / removeCanvasItem all
+  work. Network description: file.getNetworkDescription / setNetworkDescription round-trip.
+- Web pages: editing an existing page works (setPageContents); CREATING or DELETING a page fails
+  (setPageContents on a new name, fs.addHttpPage/addTextFile/removeFile all refused) -> page add/delete = rewind only.
+- file.isActivityFile() detects .pka; aw.isSimulationMode()/isRealtimeMode().
+- Real 3560-24PS (type 16): ip routing, SVI, no switchport + ip, trunk encapsulation, channel-group, STP priority,
+  OSPF all status 0; before/after configs saved: corpus/pt-9.0.0/mls1-3560.{base,l3}.running-config.txt.
+
+## 0.3 spike S15: multilayer facts (2026-12-01, spikes/spike_s15_3560.py)
+
+- 3560 routed port -> `no ip address` + `switchport`: the duplex/speed lines disappear (port prints bare).
+- SVI MAC: PT assigns it (e.g. 0090.2bb9.7301). `mac-address X` on an SVI -> status 2 (rejected); `no mac-address`
+  -> status 2; a deleted and recreated SVI keeps the SAME MAC. A recreated SVI prints `no ip address`.
+- Bare forms accepted: `no switchport trunk native vlan` (3560 and 2960), `no switchport mode`,
+  `no switchport trunk encapsulation`, `no mac-address` on a 2911 interface (and `mac-address X` there works).
+- Port-channel: settings typed on Port-channel1 are copied to its members (members print them). A member can be
+  changed alone (`switchport mode access` status 0) and then differs from Po1.
+- VTP transparent: `vtp domain LAB`, `vtp mode transparent` and `vlan 10` blocks ARE printed in running-config.
+- Configs saved: corpus/pt-9.0.0/s15-mls-routed-back.running-config.txt, s15-mls-portchannel.running-config.txt.
+
+## 0.3 connector proof (2026-12-01)
+
+- Our built-in bridge (transports/bridge_host.py, package A) hosts the connection and the pinned v0.12.0
+  extension connects to it: `diagnose()` = "Packet Tracer is connected.", requests round-trip.
+- spikes/spike_s13c_two_clients.py: 1,000 requests from two clients at the same moment (shared batches):
+  0 never answered, 0 misdelivered, 0 wrong reply parsed, in 84 s. (0.2's wrapping: 10 lost + 6 crossed of 80.)
+
+## 0.3 multilayer proof (2026-12-01, proof/run_v03_multilayer.py): 5/5
+
+Real 3560, plans from plan.plan/to_commands typed via enterCommand: base -> l3 (23 commands), l3 -> base
+(15), routed -> switchport (4), switchport -> routed (8) all reach the target exactly. A port JOINING a
+port-channel afterwards does NOT receive the channel's settings (prints only `channel-group N mode on`;
+mode, encapsulation, description, shutdown are not copied), as package H assumed.
+PT crash (22:17) and recovery: after a crash PT may need a full quit and reopen before the extension's script
+half starts again (it polled with no key until then); after the reopen it connected at once.
+
+## 0.3 engine proof (2026-12-01, proof/run_v03_engine.py): 36/36 on real PT
+
+Real facts/topology/PT/apply code: no phantom changes between two reads; full read complete in 33 ms;
+22/22 PC and server settings undone exactly (IP, gateway, DNS, static->DHCP, IPv6, firewall, MTU, port power,
+DNS records/alias/service, FTP users, web page, HTTP off, NTP, Syslog, email domain, RADIUS, DHCP pool add/edit);
+11/11 canvas (cable unplug/plug, rename, move, power, device add + cable, console cable, notes add/change/remove,
+description). Found on the way and fixed: PT crash on HttpServer.getPage with HTTP off (never call it unless
+enabled); getCanvasNoteIds also returns 2 empty "notes" per cable (port labels, ids change on re-cable) -> skipped;
+a re-added note gets a new id -> matched by text.
+
+## 0.3 selftest on real PT (2026-12-01): 31/31
+
+`selftest.run()` on macOS + PT 9.0.0: fast/full reads, save point, adds SELFTEST-PC/SRV, IP, gateway, DNS record,
+cable and rename each made, seen, undone and checked, devices removed, rest of the lab byte-identical.
+Fixed on the way: the "rest of the lab unchanged" fingerprint treated VlanEntry as a tuple (regression test added).

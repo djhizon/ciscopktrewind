@@ -24,7 +24,7 @@ import hashlib
 import re
 from dataclasses import asdict, dataclass, field
 
-from .redact import redact, redact_command
+from .redact import REDACTED, redact, redact_command
 
 _MORE = re.compile(r"\s*--More--\s*")
 _PROMPT = re.compile(r"^(?P<host>[A-Za-z0-9._-]{1,63})(?:\((?P<mode>[^)\s]{1,40})\))?(?P<sym>[>#])(?P<rest>.*)$")
@@ -41,6 +41,34 @@ _CURSOR = 512                                  # characters hashed to resume aft
 _LOGLINE = re.compile(r"\b[A-Z0-9_]+-\d-[A-Z0-9_]+: ")
 _GLUED = re.compile(r"^(?P<msg>.*\b[A-Z0-9_]+-\d-[A-Z0-9_]+: .*?(?:by console|changed state to "
                     r"(?:administratively )?(?:up|down)))(?P<cmd>\S.*)$")
+# Defect 16: a prompt the tracker doesn't know (booting, display name != hostname, hostname
+# changed outside the console) leaves typed commands in output blocks. Any line shaped like
+# a prompt gets its command part redacted: fail closed.
+_PROMPT_SHAPES = (
+    re.compile(r"^(?P<prompt>.*?\(config[^)]*\)#)(?P<cmd>.*)$"),   # <anything>(config...)#cmd
+    # a log message with the prompt glued on: "...by consoleR1#enable secret x"
+    re.compile(r"^(?P<prompt>.*?\b[A-Z0-9_]+-\d-[A-Z0-9_]+: .*?(?:by console|changed state to "
+               r"(?:administratively )?(?:up|down))[^\s#>]*[#>])(?P<cmd>.*)$"),
+    re.compile(r"^(?P<prompt>\s*[^\s#>]+#)(?P<cmd>.*)$"),           # <word>#cmd
+    re.compile(r"^(?P<prompt>\s*[^\s#>]+>)(?P<cmd>.*)$"),           # <word>>cmd
+)
+
+
+# An answer typed into the IOS setup dialog: "Enter enable secret: cisco".
+_DIALOG = re.compile(r"^(?P<prompt>.*?Enter .*?(?:secret|password)\s*:\s*)(?P<answer>\S.*)$", re.IGNORECASE)
+
+
+def _redact_prompt_line(line: str) -> str:
+    """A console output line with the command after any prompt-shaped start redacted, and any
+    answer typed into the setup dialog hidden."""
+    d = _DIALOG.match(line)
+    if d:
+        return d.group("prompt") + REDACTED
+    for rx in _PROMPT_SHAPES:
+        m = rx.match(line)
+        if m and m.group("cmd").strip():
+            return m.group("prompt") + redact_command(m.group("cmd"))
+    return line
 
 
 @dataclass(frozen=True)
@@ -128,7 +156,7 @@ class ConsoleTracker:
 
         def flush() -> None:
             if block and any(l.strip() for l in block):
-                body = redact("\n".join(block).rstrip("\n\t ").lstrip("\n"))
+                body = redact("\n".join(_redact_prompt_line(l) for l in block).rstrip("\n\t ").lstrip("\n"))
                 err = any(l.lstrip().startswith("% ") for l in block)  # % Invalid / Incomplete / Ambiguous
                 out.append(LogEntry("out", at, since, text=body, error=err, earlier=earlier))
             block.clear()
@@ -145,6 +173,8 @@ class ConsoleTracker:
             if not line.strip() and "--More--" in raw:
                 continue                       # PT drops these itself; real IOS leaves them
             m = _PROMPT.match(line)
+            if m and (m.group("mode") or "").startswith("config"):
+                self.hostnames.add(m.group("host"))   # a config prompt: the hostname is this
             g = _GLUED.match(line) if self._waiting else None
             if m and m.group("host") in self.hostnames:
                 flush()

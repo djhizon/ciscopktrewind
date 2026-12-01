@@ -32,6 +32,10 @@ _SETTINGS: list[tuple[str | None, str, str]] = [
     (r"interface ", r"encapsulation(\s|$)", "encapsulation"),
     (r"interface ", r"ip nat (inside|outside)$", "ip nat side"),
     (r"interface ", r"channel-group(\s|$)", "channel-group"),
+    # multilayer switches (package H; real 3560-24PS captures in corpus/pt-9.0.0/)
+    (r"interface ", r"switchport trunk encapsulation(\s|$)", "switchport trunk encapsulation"),
+    (r"interface ", r"switchport trunk allowed vlan(?! add\b)(\s|$)", "switchport trunk allowed vlan"),
+    (r"interface ", r"mac-address(\s|$)", "mac-address"),
     # routing processes
     (r"router ", r"router-id(\s|$)", "router-id"),
     # lines (console, vty)
@@ -54,17 +58,24 @@ _SETTINGS: list[tuple[str | None, str, str]] = [
     (None, r"ip default-gateway(\s|$)", "ip default-gateway"),
     (None, r"spanning-tree mode(\s|$)", "spanning-tree mode"),
     (None, r"vtp mode(\s|$)", "vtp mode"),
+    (None, r"vtp domain(\s|$)", "vtp domain"),
 ]
 _COMPILED = [(None if p is None else re.compile(p), re.compile(l), k) for p, l, k in _SETTINGS]
 _BANNER = re.compile(r"^banner (\S+)")
+# `spanning-tree vlan 10 priority 4096`: one value per VLAN (list), so the key holds the list.
+_STP_PRIORITY = re.compile(r"^(spanning-tree vlan \S+ priority)(\s|$)")
 
 # Settings whose removal is typed as `no <key>`, without the old value.
 _NEGATE_BY_KEY = {"description", "password", "ip address", "switchport access vlan",
                   "switchport mode", "exec-timeout", "encapsulation", "channel-group",
                   "router-id", "ip default-gateway", "ip domain-name", "enable secret",
-                  "enable password", "name", "default-router", "dns-server", "domain-name"}
+                  "enable password", "name", "default-router", "dns-server", "domain-name",
+                  "switchport trunk encapsulation", "switchport trunk allowed vlan", "mac-address",
+                  "switchport trunk native vlan"}
 # Settings that can't be removed at all, only overwritten.
-_NOT_NEGATABLE = {"hostname", "spanning-tree mode", "vtp mode", "speed", "duplex"}
+# `vtp mode`/`vtp domain`: a capture without them can't say what the device had
+# (VTP lives in vlan.dat), so their removal is never guessed.
+_NOT_NEGATABLE = {"hostname", "spanning-tree mode", "vtp mode", "vtp domain", "speed", "duplex"}
 
 
 def base(line: str) -> str:
@@ -83,6 +94,9 @@ def setting_key(parent: str | None, line: str) -> str:
     m = _BANNER.match(b)
     if parent is None and m:
         return f"banner {m.group(1)}"
+    m = _STP_PRIORITY.match(b)
+    if parent is None and m:
+        return m.group(1)
     for p_re, l_re, key in _COMPILED:
         if (p_re is None) != (parent is None):
             continue
@@ -96,7 +110,7 @@ def setting_key(parent: str | None, line: str) -> str:
 def negate(parent: str | None, line: str) -> str | None:
     """The command that removes `line`, or None if it can only be overwritten."""
     key = setting_key(parent, line)
-    if key.startswith("banner "):
+    if key.startswith("banner ") or _STP_PRIORITY.match(key):
         return "no " + key
     if key in _NOT_NEGATABLE:
         return None
@@ -129,6 +143,81 @@ def is_deletable(container: str) -> bool:
     if container.startswith("interface "):
         return bool(_VIRTUAL_INTERFACE.match(container))
     return not container.startswith("line ")
+
+
+# ---------------------------------------------------------------------------
+# Multilayer switches (package H). A Catalyst 3560 port is either a switchport (L2)
+# or, after `no switchport`, a routed port (L3). Changing the mode throws away the
+# other mode's settings, so a plan that changes it types the mode first and then
+# every setting the target port has. On a 3560, `switchport mode trunk` is refused
+# while the trunk encapsulation is "negotiate", and the encapsulation can't go back
+# to negotiate while the port is a trunk.
+# ---------------------------------------------------------------------------
+
+ROUTED_TOGGLE_KEY = "line:switchport"         # `no switchport` / `switchport`
+MODE_KEY = "switchport mode"
+ENCAP_KEY = "switchport trunk encapsulation"
+CHANNEL_KEY = "channel-group"
+_ALLOWED_VLAN = re.compile(r"^switchport trunk allowed vlan(\s|$)")
+_SVI = re.compile(r"^interface Vlan(?!1$)\d+$")
+_ANY_SVI = re.compile(r"^interface Vlan\d+$")
+_PORT_CHANNEL = re.compile(r"^interface Port-channel(\d+)$")
+# Settings a 3560 copies from `interface Port-channelN` to its members when typed there
+# (spike S15). A member can then be changed alone.
+COPIED_TO_MEMBERS = ("switchport trunk encapsulation", "switchport mode", "switchport access vlan",
+                     "switchport trunk native vlan", "switchport trunk allowed vlan")
+
+
+def is_allowed_vlan_line(line: str) -> bool:
+    """`switchport trunk allowed vlan ...` and IOS's `... allowed vlan add ...` wrap lines:
+    one list, retyped together whenever any part of it changes."""
+    return bool(_ALLOWED_VLAN.match(line))
+
+
+def is_routed(lines) -> bool:
+    """True when an interface's lines make it a routed (L3) switch port."""
+    return "no switchport" in lines
+
+
+def interface_rank(line: str) -> int:
+    """Typing order inside an interface: mode, trunk encapsulation, switchport mode,
+    everything else, then joining a port-channel last."""
+    b = base(line)
+    if b == "switchport":
+        return 0
+    if b.startswith(ENCAP_KEY):
+        return 1
+    if b.startswith(MODE_KEY):
+        return 2
+    if b.startswith(CHANNEL_KEY):
+        return 4
+    return 3
+
+
+def is_svi(container: str) -> bool:
+    """`interface VlanN` other than Vlan1 (which always exists)."""
+    return bool(_SVI.match(container))
+
+
+def is_device_managed(parent: str | None, line: str) -> bool:
+    """Lines the device owns and a restore never types. An SVI's `mac-address` is
+    assigned by PT: typing it (or `no mac-address`) is rejected, and a re-created
+    SVI gets the same MAC back (spike S15). A router port's MAC is typeable."""
+    return parent is not None and bool(_ANY_SVI.match(parent)) and base(line).startswith("mac-address")
+
+
+def port_channel(container: str) -> str | None:
+    """The channel number of `interface Port-channelN`."""
+    m = _PORT_CHANNEL.match(container)
+    return m.group(1) if m else None
+
+
+def copy_key(parent: str, line: str) -> str | None:
+    """For a line typed on a Port-channel or a member: the copied setting it touches."""
+    if is_allowed_vlan_line(base(line)):
+        return "switchport trunk allowed vlan"
+    key = setting_key(parent, line)
+    return key if key in COPIED_TO_MEMBERS else None
 
 
 # ---------------------------------------------------------------------------
@@ -181,12 +270,18 @@ def is_network_line(line: str) -> bool:
 # ---------------------------------------------------------------------------
 
 _DANGEROUS = re.compile(
-    r"^(do|reload|erase|copy|delete|write|format|configure|boot|squeeze|undelete|archive|end|exit-config)\b"
+    r"^(do|reload|erase|copy|delete|write|format|configure|boot|squeeze|undelete|archive|end|exit-config)\b",
+    re.IGNORECASE,                         # IOS keywords are case-insensitive: `Do reload` runs too
 )
 
 
 def is_dangerous(command: str) -> bool:
-    return bool(_DANGEROUS.match(command.strip()))
+    """Anything that isn't plain configuration, and any line break outside a banner
+    (a second line would be typed as a second command)."""
+    c = command.strip()
+    if ("\n" in c or "\r" in c) and not c.startswith("banner "):
+        return True
+    return bool(_DANGEROUS.match(c))
 
 
 # ---------------------------------------------------------------------------

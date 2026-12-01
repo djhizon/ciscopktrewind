@@ -1,44 +1,40 @@
 {
-  "recorded": "2026-12-01 20:16 PST",
+  "recorded": "2026-12-02 01:16 PST",
   "packet_tracer": "9.0.0",
+  "captions": {
+    "ciscopktrewind start": "1  Start watching the lab",
+    "ciscopktrewind undo": "3  Undo, one change at a time",
+    "ciscopktrewind history": "4  Everything is in the history"
+  },
+  "inset_title": "Meanwhile, in Packet Tracer:",
+  "student_caption": "2  Meanwhile, a student changes PC1 and unplugs its cable",
+  "after_caption": "2  ...both saved within a second",
   "steps": [
     {
       "command": "ciscopktrewind start",
-      "output": "Watching 4 devices. Every change on R1, SW1 can be undone one by one; PC1, SRV1 and the cabling are covered by save points.\nSave point taken. Leave this window open. Undo a change any time with: ciscopktrewind undo\nEverything typed in the CLI tabs is logged (passwords hidden): ciscopktrewind log\n20:15:58 R1: interface GigabitEthernet0/1: shutdown (you typed \"shutdown\")",
+      "output": "Watching 4 devices. Every change on R1, SW1, PC1, SRV1 and the cabling can be undone one by one.\nSave point taken. Leave this window open. Undo a change any time with: ciscopktrewind undo\nEverything typed in the CLI tabs is logged (passwords hidden): ciscopktrewind log\n01:15:46 PC1: FastEthernet0 IP address 192.168.1.50 -> 10.9.9.9 (changed outside the CLI tab)\n01:15:49 cable PC1 FastEthernet0 - SW1 FastEthernet0/3 unplugged",
       "student": [
         [
-          "R1>",
-          "enable"
+          "PC1 > IP Configuration:",
+          "10.9.9.9"
         ],
         [
-          "R1#",
-          "configure terminal"
-        ],
-        [
-          "R1(config)#",
-          "interface GigabitEthernet0/1"
-        ],
-        [
-          "R1(config-if)#",
-          "shutdwn"
-        ],
-        [
-          "R1(config-if)#",
-          "shutdown"
-        ],
-        [
-          "R1(config-if)#",
-          "end"
+          "PC1 cable:",
+          "unplugged"
         ]
       ]
     },
     {
-      "command": "ciscopktrewind log R1 -n 8",
-      "output": "20:15:54 R1: R1>enable\n20:15:56 R1: R1#configure terminal\n20:15:56 R1: R1(config)#interface GigabitEthernet0/1\n20:15:57 R1: R1(config-if)#shutdwn\n                                ^\n             % Invalid input detected at '^' marker.\n20:15:58 R1: R1(config-if)#shutdown\n20:15:59 R1: R1(config-if)#end"
+      "command": "ciscopktrewind undo --yes",
+      "output": "Undo one change on the canvas: cable PC1 FastEthernet0 - SW1 FastEthernet0/3 unplugged (from 01:15:49).\n  take back: cable PC1 FastEthernet0 - SW1 FastEthernet0/3 unplugged\nThe canvas is back to how it was just before 01:15:49 (checked)."
     },
     {
       "command": "ciscopktrewind undo --yes",
-      "output": "Undo one change: only R1 is touched. R1 goes back to how it was just before 20:15:58.\n  interface GigabitEthernet0/1: no shutdown\nR1 is back to how it was just before 20:15:58 (checked)."
+      "output": "Undo one change: only PC1 is touched. Its settings go back to how they were just before 01:15:46.\n  FastEthernet0 IP address: 10.9.9.9 -> 192.168.1.50\nPC1's settings are back to how they were just before 01:15:46 (checked)."
+    },
+    {
+      "command": "ciscopktrewind history -n 6",
+      "output": "  16  01:15:58  PC1: ciscopktrewind undo   [by ciscopktrewind]\n  15  01:15:58  PC1: undid change 7 (checked)   [redo]\n   *  01:15:58  save point: whole lab (before undo)   [rewind 01:15:58]\n  12  01:15:55  PC1: ciscopktrewind undo   [by ciscopktrewind]\n  11  01:15:54  PC1: undid change 8 (checked)\n   *  01:15:54  save point: whole lab (before undo)   [rewind 01:15:54]"
     }
   ]
 }

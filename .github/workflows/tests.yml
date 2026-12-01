@@ -10,10 +10,11 @@ permissions:
 jobs:
   offline:
     # No Packet Tracer in CI (ADR 8): unit, golden-capture, property and scripted-device tests.
+    # Windows is "tested in CI" since 0.3 (plan-v03): a failure there fails the build.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -21,19 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install -e ".[dev]"
+          allow-prereleases: true
+      - run: python -m pip install -e ".[dev]"
       - run: python -m pyflakes src tests proof
-      - run: python -m pytest
-
-  windows:
-    # Built, not yet claimed: Windows support is claimed only after a real
-    # Windows + Packet Tracer proof run (docs/plan-all-in-one.md).
-    runs-on: windows-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: pip install -e ".[dev]"
       - run: python -m pytest

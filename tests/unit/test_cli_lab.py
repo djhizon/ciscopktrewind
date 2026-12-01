@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ciscopktrewind import cli
+from ciscopktrewind import cli, codes
 from ciscopktrewind.model import DeviceIdentity
 from ciscopktrewind.transports import CommandResult, DeviceState, LabState
 
@@ -107,7 +107,7 @@ def test_undo_asks_and_never_types_without_yes_off_a_terminal(monkeypatch, capsy
     cli.main(["start", "--max-polls", "2"])
     lab = use(monkeypatch, FakeLab([SHUT, SHUT]))
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
-    assert cli.main(["undo"]) == 1
+    assert cli.main(["undo"]) == codes.NEEDS_CONFIRM          # 0.3: exit codes per codes.py
     assert lab.typed == []
 
 
@@ -116,7 +116,7 @@ def test_nothing_to_undo_is_plain(monkeypatch, capsys):
     cli.main(["start", "--max-polls", "1"])
     capsys.readouterr()
     use(monkeypatch, FakeLab([R1]))
-    assert cli.main(["undo"]) == 1
+    assert cli.main(["undo"]) == codes.NOTHING                # 0.3: exit codes per codes.py
     assert capsys.readouterr().out.strip() == "Nothing to undo."
 
 
@@ -150,7 +150,8 @@ def test_rewind_lists_then_restores_a_copy_and_checks_it(monkeypatch, capsys, tm
     listing = capsys.readouterr().out
     assert "Save points (newest first):" in listing and "(at start)" in listing
     lab.texts = [SHUT]
-    assert cli.main(["rewind", "1", "--yes"]) == 0
+    newest = listing.strip().splitlines()[-1].split("ciscopktrewind rewind ")[1].split()[0]   # its exact handle
+    assert cli.main(["rewind", newest, "--yes"]) == 0
     out = capsys.readouterr().out
     assert "These 1 later change(s) will also go" in out and "(checked)" in out
     assert "your original file is untouched" in out
@@ -166,7 +167,7 @@ def test_rewind_refuses_a_tampered_save_point(monkeypatch, capsys, tmp_path):
     store_root = tmp_path / "state"
     pkt = next(store_root.rglob("checkpoints/*.pkt"))
     pkt.write_bytes(b"tampered")
-    assert cli.main(["rewind", "1", "--yes"]) == 1
+    assert cli.main(["rewind", pkt.stem, "--yes"]) == 1              # its exact name: never ambiguous
     assert "fingerprint" in capsys.readouterr().err
 
 
