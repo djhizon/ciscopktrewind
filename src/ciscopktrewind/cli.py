@@ -287,7 +287,7 @@ def _cmd_log(a, store: SnapshotStore) -> int:
     rows: list[str] = []
     for e in entries:
         when = "before  " if e.get("earlier") else local_time(e.get("at", ""))
-        pad = " " * len(when)
+        pad = " " * (len(when) + len(str(e.get("device"))) + 3)   # output lines up under the prompt,
         kind = e.get("kind")
         if kind == "cmd":
             rows.append(f"{when} {e.get('device')}: {e.get('prompt', '')}{e.get('text', '')}")
@@ -296,7 +296,7 @@ def _cmd_log(a, store: SnapshotStore) -> int:
         elif kind == "out" and (e.get("error") or a.output):
             for line in str(e.get("text", "")).splitlines():
                 if a.output or line.lstrip().startswith(("%", "^")):
-                    rows.append(f"{pad}   {line}")
+                    rows.append(f"{pad}{line}")          # so IOS's ^ marks the right letter
     if not rows:
         print("Nothing to show (try --all or --output)." if entries else
               "Nothing typed yet. The log fills while `ciscopktrewind start` is running.")

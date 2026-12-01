@@ -19,10 +19,42 @@
 
 ## Install
 
+You need Python 3.11 or newer ([python.org](https://www.python.org/downloads/); on Windows tick
+"Add python.exe to PATH") and Cisco Packet Tracer. Then pick one way:
+
+**Easiest: one command** (pipx keeps it in its own space and puts `ciscopktrewind` on your PATH)
+
 ```bash
-pip install -e '.[pt]'      # from a clone; Python 3.11+
+pipx install "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"
+```
+
+No pipx yet? Mac: `brew install pipx && pipx ensurepath`. Windows:
+`py -m pip install --user pipx` then `py -m pipx ensurepath`. Close and reopen the terminal.
+
+**Or with plain pip**
+
+```bash
+pip install "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"
+```
+
+**Or from a clone** (if you want the code)
+
+```bash
+git clone https://github.com/djhizon/ciscopktrewind
+cd ciscopktrewind
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install ".[pt]"
+```
+
+**Then, once:**
+
+```bash
 ciscopktrewind setup        # finds Packet Tracer, installs the extension it needs, connects
 ```
+
+Update: `pipx upgrade ciscopktrewind` (clone: `git pull` then `pip install ".[pt]"`).
+Remove: `pipx uninstall ciscopktrewind`. Your history stays in your user folder until you delete it.
 
 ## Use it
 

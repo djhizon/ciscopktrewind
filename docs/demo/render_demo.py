@@ -27,10 +27,11 @@ LINE_H, PAD, TOP = 21, 22, 92          # terminal line height, inner padding, wi
 MAX_LINES = (H - TOP - 44 - PAD) // LINE_H
 
 CAPTIONS = {
-    "ciscopktrewind pt watch R1": "1  Watch a router: every change is saved",
-    "ciscopktrewind pt history R1": "3  Every state is kept",
-    "ciscopktrewind pt restore R1": "4  Rewind, and prove it worked",
+    "ciscopktrewind start": "1  Start watching the lab",
+    "ciscopktrewind log": "3  See exactly what was typed",
+    "ciscopktrewind undo": "4  Undo it, and check it worked",
 }
+WRAP = (W - 2 * PAD - 32) // 9            # characters per terminal line (DejaVu Mono 15 px)
 
 
 class Movie:
@@ -86,14 +87,21 @@ class Movie:
 
     def print(self, line: str, ms: int = 110):
         colour, bold = DIM, False
-        if "verified" in line:
+        if "(checked)" in line:
             colour, bold = GREEN, True
-        elif "change(s)" in line or "starting point" in line:
+        elif "(you typed" in line:
             colour, bold = YELLOW, True
-        elif line.startswith(("ID ", "To bring")):
-            colour, bold = BLUE, True
+        elif "% Invalid" in line or line.strip() == "^":
+            colour, bold = "#f85149", True
+        elif line[:2].isdigit() and ": R1" in line:            # a logged command
+            colour = TEXT
         elif line.startswith("  "):
             colour = TEXT
+        while len(line) > WRAP:                               # wrap at a space, keep the colour
+            cut = line.rfind(" ", 0, WRAP)
+            cut = cut if cut > 0 else WRAP
+            self.lines.append((line[:cut], colour, bold))
+            line = "  " + line[cut:].lstrip()
         self.lines.append((line, colour, bold))
         self.frame(ms)
 
@@ -108,33 +116,37 @@ def build(session: dict) -> Movie:
         m.type(cmd)
         out = step["output"].splitlines()
         if "student" in step:
-            m.print(out[0]); m.print(out[1], 900)
-            m.caption = "2  Meanwhile, a student breaks R1"
+            head = next(i for i, ln in enumerate(out) if "ciscopktrewind log" in ln) + 1
+            for ln in out[:head]:
+                m.print(ln, 250)
+            m.frame(900)
+            m.caption = "2  Meanwhile, a student breaks R1 in its CLI tab"
+            out = out[head - 2:]                                  # out[2:] below = what came after
             m.inset = []
             m.frame(500)
             for prompt, typed in step["student"]:
                 m.inset.append(prompt)
-                for i in range(0, len(typed) + 1, 3):
-                    m.inset[-1] = f"{prompt} {typed[:i]}"
+                for i in list(range(0, len(typed), 3)) + [len(typed)]:
+                    m.inset[-1] = f"{prompt}{typed[:i]}"          # as PT shows it: no space
                     m.frame(40)
                 m.frame(260)
             m.frame(700)
             m.inset = None
-            m.caption = "2  ...and ciscopktrewind saved it within a second"
+            m.caption = "2  ...saved within a second, with what they typed"
             for ln in out[2:]:
                 m.print(ln, 300)
             m.frame(2200)
         else:
             for ln in out:
                 m.print(ln)
-            m.frame(2600 if "verified" in step["output"] else 1800)
+            m.frame(2600 if "(checked)" in step["output"] else 2400)
     # End card
     m.caption = ""
     end = Image.new("RGB", (W, H), BG)
     logo = Image.open(HERE.parent / "brand" / "logo-256.png").convert("RGBA").resize((180, 180), Image.LANCZOS)
     end.paste(logo, ((W - 180) // 2, 120), logo)
     d = ImageDraw.Draw(end)
-    for text, font, colour, y in (("ciscopktrewind", CAP, TEXT, 320), ("Undo for Cisco IOS configs", SMALL, DIM, 356),
+    for text, font, colour, y in (("ciscopktrewind", CAP, TEXT, 320), ("Undo for Cisco Packet Tracer labs", SMALL, DIM, 356),
                                   ("github.com/djhizon/ciscopktrewind", SMALL, BLUE, 390)):
         tw = d.textlength(text, font=font)
         d.text(((W - tw) / 2, y), text, font=font, fill=colour)

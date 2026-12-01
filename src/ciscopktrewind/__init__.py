@@ -1,3 +1,3 @@
 """ciscopktrewind: snapshots and verified rollback for Cisco IOS configs."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

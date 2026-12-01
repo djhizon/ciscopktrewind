@@ -1,14 +1,26 @@
 {
-  "recorded": "2026-12-01 18:34 PST",
+  "recorded": "2026-12-01 20:16 PST",
   "packet_tracer": "9.0.0",
   "steps": [
     {
-      "command": "ciscopktrewind pt watch R1",
-      "output": "watching R1 every 1s (Ctrl+C to stop)\n18:34:35 R1: starting point saved as 0d335b293196\n18:34:36 R1: 3 change(s), e.g. no access-list 101  -> saved 5fb0605e9e35",
+      "command": "ciscopktrewind start",
+      "output": "Watching 4 devices. Every change on R1, SW1 can be undone one by one; PC1, SRV1 and the cabling are covered by save points.\nSave point taken. Leave this window open. Undo a change any time with: ciscopktrewind undo\nEverything typed in the CLI tabs is logged (passwords hidden): ciscopktrewind log\n20:15:58 R1: interface GigabitEthernet0/1: shutdown (you typed \"shutdown\")",
       "student": [
+        [
+          "R1>",
+          "enable"
+        ],
+        [
+          "R1#",
+          "configure terminal"
+        ],
         [
           "R1(config)#",
           "interface GigabitEthernet0/1"
+        ],
+        [
+          "R1(config-if)#",
+          "shutdwn"
         ],
         [
           "R1(config-if)#",
@@ -16,25 +28,17 @@
         ],
         [
           "R1(config-if)#",
-          "exit"
-        ],
-        [
-          "R1(config)#",
-          "no access-list 101"
-        ],
-        [
-          "R1(config)#",
-          "access-list 101 permit ip any any"
+          "end"
         ]
       ]
     },
     {
-      "command": "ciscopktrewind pt history R1",
-      "output": "ID            TAKEN (UTC)           ORIGIN    SOURCE\n0d335b293196  2026-12-01T10:34:35Z  captured  pt watch\n5fb0605e9e35  2026-12-01T10:34:36Z  captured  pt watch"
+      "command": "ciscopktrewind log R1 -n 8",
+      "output": "20:15:54 R1: R1>enable\n20:15:56 R1: R1#configure terminal\n20:15:56 R1: R1(config)#interface GigabitEthernet0/1\n20:15:57 R1: R1(config-if)#shutdwn\n                                ^\n             % Invalid input detected at '^' marker.\n20:15:58 R1: R1(config-if)#shutdown\n20:15:59 R1: R1(config-if)#end"
     },
     {
-      "command": "ciscopktrewind pt restore R1 --to 0d335b29 --yes",
-      "output": "To bring R1 back to 0d335b293196 (2026-12-01T10:34:35Z, pt watch):\n  interface GigabitEthernet0/1: no shutdown\n  no access-list 101\n  access-list 101 deny tcp any any eq telnet\n  access-list 101 permit ip any any\nverified: identical (safety snapshot 5fb0605e9e35)"
+      "command": "ciscopktrewind undo --yes",
+      "output": "Undo one change: only R1 is touched. R1 goes back to how it was just before 20:15:58.\n  interface GigabitEthernet0/1: no shutdown\nR1 is back to how it was just before 20:15:58 (checked)."
     }
   ]
 }
