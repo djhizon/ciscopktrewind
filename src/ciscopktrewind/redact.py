@@ -113,3 +113,44 @@ def redact(text: str) -> str:
 def find_secrets(text: str) -> list[str]:
     """The secret values in `text`, in order (for checks; never print them)."""
     return [m.group("secret") for _, _, m in _scan(text) if m]
+
+
+# --- commands as a student types them (for the CLI session log) ----------------------
+#
+# A typed line may be abbreviated (`ena s cisco`), prefixed with `do`, or carry the
+# secret after a keyword the full-form rules above wouldn't see. This pass fails
+# closed: once a token looks like a sensitive keyword, everything after it is hidden.
+
+_SENSITIVE = ("password", "secret", "key-string", "authentication-key", "community", "pre-shared-key",
+              "wpa-psk", "md5")
+
+
+def redact_command(text: str) -> str:
+    """A single typed command, with any secret hidden."""
+    body = text.strip()
+    lead = text[: len(text) - len(text.lstrip())]
+    if body.lower().startswith("do "):
+        return lead + "do " + redact_command(body[3:]).lstrip()
+    full = redact(body)
+    if full != body:
+        return lead + full
+    tokens = body.split()
+    low = [t.lower() for t in tokens]
+    if low and len(low[0]) >= 3 and any(w.startswith(low[0]) for w in ("description", "banner", "remark")):
+        return lead + body                                  # free text, not a secret field
+    cut = None
+    if len(tokens) >= 3 and len(low[0]) >= 2 and "enable".startswith(low[0]) and \
+            (("secret".startswith(low[1]) or "password".startswith(low[1])) and low[1]):
+        cut = 2                                             # ena s cisco / en p 7 xxx
+    elif len(tokens) >= 3 and len(low[0]) >= 2 and "username".startswith(low[0]):
+        cut = 2                                             # us bob pa cisco: keep the name only
+    else:
+        for i, t in enumerate(low):
+            if len(t) >= 3 and any(w.startswith(t) for w in ("description", "remark")):
+                break                                       # the rest of the line is free text
+            if t == "key" or (len(t) >= 3 and any(k.startswith(t) for k in _SENSITIVE)):
+                cut = i + 1
+                break
+    if cut is None or cut >= len(tokens):
+        return lead + body
+    return lead + " ".join(tokens[:cut] + [REDACTED])

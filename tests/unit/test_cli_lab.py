@@ -23,7 +23,7 @@ class FakeLab:
         self.current = self.texts[0]
         self.typed = []
 
-    def read_lab(self):
+    def read_lab(self, console=False, startup=()):
         if self.texts:
             self.current = self.texts.pop(0)
         return LabState((("R1", DeviceState(ID, self.current, None)),), (("PC1", "PC-PT", "S3"),), ())
@@ -174,3 +174,49 @@ def test_save_command(monkeypatch, capsys):
     use(monkeypatch, FakeLab([R1, R1]))
     assert cli.main(["save"]) == 0
     assert "Saved the whole lab at" in capsys.readouterr().out
+
+
+class ConsoleLab(FakeLab):
+    """FakeLab whose R1 console shows what the scripted student typed."""
+
+    def __init__(self, texts, typed):
+        super().__init__(texts)
+        self.script, self.console, self.asked = list(typed), "R1#\n", []
+
+    def read_lab(self, console=False, startup=()):
+        from ciscopktrewind.transports import ConsoleRead
+        self.asked.append(console)
+        st = super().read_lab()
+        if self.script:
+            self.console += self.script.pop(0)
+        con = ConsoleRead(self.console + "R1#" if console else "", "R1#", 1000, None)
+        return LabState(st.devices, st.others, st.links, (("R1", con),))
+
+
+TYPED = ["", "", "R1#conf t\nR1(config)#interface GigabitEthernet0/1\nR1(config-if)#shutdown\n"
+         "R1(config-if)#descriptoin x\n  ^\n% Invalid input detected at '^' marker.\n"
+         "R1(config-if)#do ena secret hunter2\n"]
+
+
+def test_start_names_typed_commands_and_log_shows_them(monkeypatch, capsys):
+    lab = use(monkeypatch, ConsoleLab([R1, R1, SHUT], TYPED))
+    assert cli.main(["start", "--max-polls", "3"]) == 0
+    out = capsys.readouterr().out
+    assert 'R1: interface GigabitEthernet0/1: shutdown (you typed "interface GigabitEthernet0/1", "shutdown"' in out
+    assert "ciscopktrewind log" in out
+    cli.main(["log"])
+    log = capsys.readouterr().out
+    assert "R1: R1(config-if)#shutdown" in log and "% Invalid input" in log
+    assert "hunter2" not in log and "R1(config-if)#do ena secret <redacted>" in log
+    cli.main(["history"])
+    assert "(you typed" in capsys.readouterr().out
+
+
+def test_no_log_reads_no_console(monkeypatch, capsys):
+    lab = use(monkeypatch, ConsoleLab([R1, R1, SHUT], TYPED))
+    assert cli.main(["start", "--max-polls", "3", "--no-log"]) == 0
+    assert set(lab.asked) == {False}
+    out = capsys.readouterr().out
+    assert "you typed" not in out and "ciscopktrewind log" not in out
+    cli.main(["log"])
+    assert "Nothing typed yet" in capsys.readouterr().out

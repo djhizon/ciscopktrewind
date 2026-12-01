@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable
 
 from ..model import DeviceIdentity, VlanEntry
-from . import CommandResult, DeviceState, LabState, TransportError
+from . import CommandResult, ConsoleRead, DeviceState, LabState, TransportError
 
 SendAndWait = Callable[[str, float], "str | None"]
 _BAD_NAME = re.compile(r"[\x00-\x1f\x7f]")
@@ -117,6 +117,7 @@ class PTTransport:
 # Device types: 0 router, 1 switch, 16 multilayer switch run IOS; the hidden
 # "Power Distribution Device" is skipped.
 _READ_LAB = """
+var OPT = %(opt)s;
 var net = ipc.network(), out = {devices: [], others: [], links: []};
 function v(o, m) { try { return (o && typeof o[m] === 'function') ? o[m]() : null; } catch (e) { return null; } }
 for (var i = 0; i < net.getDeviceCount(); i++) {
@@ -125,10 +126,18 @@ for (var i = 0; i < net.getDeviceCount(); i++) {
   var ident = {name: name, model: String(d.getModel()), serial: String(v(d, 'getSerialNumber') || ''),
                hostname: String(v(d, 'getHostName') || name)};
   if ((type === 0 || type === 1 || type === 16) && typeof d.enterCommand === 'function') {
-    ident.run = String(d.enterCommand('show running-config', 'enable').second);
-    var vm = null; try { vm = d.getProcess('VlanManager'); } catch (e) { vm = null; }
-    if (vm) { ident.vlans = []; for (var k = 0; k < vm.getVlanCount(); k++) {
-      var x = vm.getVlanAt(k); ident.vlans.push([x.getVlanNumber(), String(x.getName())]); } }
+    ident.booting = v(d, 'isBooting') === true;
+    ident.up = v(d, 'getUpTime');
+    if (OPT.console) { var cl = v(d, 'getCommandLine');
+      if (cl) { ident.con = String(v(cl, 'getOutput') || ''); ident.prompt = String(v(cl, 'getPrompt') || ''); } }
+    if (!ident.booting) {
+      ident.run = String(d.enterCommand('show running-config', 'enable').second);
+      if (OPT.startup === true || OPT.startup.indexOf(name) >= 0) {
+        ident.startup = String(d.enterCommand('show startup-config', 'enable').second); }
+      var vm = null; try { vm = d.getProcess('VlanManager'); } catch (e) { vm = null; }
+      if (vm) { ident.vlans = []; for (var k = 0; k < vm.getVlanCount(); k++) {
+        var x = vm.getVlanAt(k); ident.vlans.push([x.getVlanNumber(), String(x.getName())]); } }
+    }
     out.devices.push(ident);
   } else { out.others.push([name, ident.model, ident.serial]); }
 }
@@ -164,21 +173,33 @@ class PTLab:
         self._send = send_and_wait
         self.timeout = timeout
 
-    def read_lab(self) -> LabState:
-        raw = self._send(_READ_LAB, self.timeout)
+    def read_lab(self, console: bool = False, startup: bool | tuple[str, ...] = ()) -> LabState:
+        """One call for the whole lab, with each router/switch's uptime. `console`: also its
+        CLI tab text and prompt; `startup`: also the startup-config (True = every device)."""
+        opt = _js({"console": bool(console), "startup": True if startup is True else list(startup or ())})
+        raw = self._send(_READ_LAB % {"opt": opt}, self.timeout)
         if raw is None:
             raise TransportError("Packet Tracer did not answer (is the bridge connected?)")
         if raw.startswith(("PT_ERROR", "ERROR")):
             raise TransportError(f"Packet Tracer reported an error: {raw[:200]}")
         try:
             d = json.loads(raw)
-            devices = tuple(
-                (str(x["name"]), DeviceState(
-                    DeviceIdentity(x["model"], x["serial"], x["hostname"]), x["run"],
-                    None if x.get("vlans") is None else tuple(VlanEntry(int(n), str(m)) for n, m in x["vlans"])))
-                for x in d["devices"] if "hostname" in x["run"]       # skip a device still booting
-            )
-            return LabState(devices, tuple(tuple(o) for o in d["others"]), tuple(tuple(l) for l in d["links"]))
+            devices, consoles, restarting = [], [], []
+            for x in d["devices"]:
+                name = str(x["name"])
+                up = x.get("up")
+                consoles.append((name, ConsoleRead(str(x.get("con", "")), str(x.get("prompt", "")),
+                                                   int(up) if isinstance(up, (int, float)) else None,
+                                                   None if x.get("startup") is None else str(x["startup"]))))
+                run = x.get("run")
+                if x.get("booting") or run is None or "hostname" not in run:
+                    restarting.append(name)     # S6: while booting the config reads empty
+                    continue
+                devices.append((name, DeviceState(
+                    DeviceIdentity(x["model"], x["serial"], x["hostname"]), run,
+                    None if x.get("vlans") is None else tuple(VlanEntry(int(n), str(m)) for n, m in x["vlans"]))))
+            return LabState(tuple(devices), tuple(tuple(o) for o in d["others"]),
+                            tuple(tuple(l) for l in d["links"]), tuple(consoles), tuple(restarting))
         except (ValueError, KeyError, TypeError):
             raise TransportError("unreadable reply from Packet Tracer") from None
 

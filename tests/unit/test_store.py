@@ -150,11 +150,19 @@ def test_import_marks_origin_and_keeps_id_honest(store):
 
 
 def test_default_root_respects_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)     # Windows' own location comes first there
     monkeypatch.setenv("CISCOPKTREWIND_HOME", str(tmp_path / "custom"))
     assert default_root() == tmp_path / "custom"
     monkeypatch.delenv("CISCOPKTREWIND_HOME")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     assert default_root() == tmp_path / "xdg" / "ciscopktrewind"
+
+
+def test_windows_uses_localappdata(monkeypatch, tmp_path):
+    monkeypatch.delenv("CISCOPKTREWIND_HOME", raising=False)
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert default_root() == tmp_path / "Local" / "ciscopktrewind"
 
 
 def test_default_root_is_never_the_working_directory(monkeypatch, tmp_path):

@@ -181,21 +181,23 @@ def _cmd_start(a, store: SnapshotStore) -> int:
     from .lab import Watcher
     lab, close = _connect_lab()
     try:
-        state = lab.read_lab()
+        log = not a.no_log
+        state = lab.read_lab(console=log, startup=True)
         lab_id = _lab_id(store, state)
-        watcher = Watcher(store, lab_id)
+        watcher = Watcher(store, lab_id, log=log)
         for line in watcher.poll(state):
             print(line, flush=True)
         _take_save_point(lab, store, lab_id, state, "at start")
-        print("Save point taken. Leave this window open. Undo a change any time with: ciscopktrewind undo",
-              flush=True)
+        print("Save point taken. Leave this window open. Undo a change any time with: ciscopktrewind undo"
+              + ("\nEverything typed in the CLI tabs is logged (passwords hidden): ciscopktrewind log" if log
+                 else ""), flush=True)
         polls, failing = 1, False
         last_change, last_point, pending = 0.0, time.monotonic(), False
         while a.max_polls == 0 or polls < a.max_polls:
             time.sleep(a.interval)
             polls += 1
             try:
-                state = lab.read_lab()
+                state = lab.read_lab(console=log, startup=watcher.startup_wanted())
             except TransportError as exc:
                 if not failing:
                     print(f"Can't read the lab right now ({exc}); trying again.", flush=True)
@@ -249,6 +251,14 @@ def _cmd_lab_history(a, store: SnapshotStore) -> int:
             text, hint = f"{e.get('device')}: undid change {e.get('undoes')} ({e.get('result', 'done')})", ""
         else:
             text = f"{e.get('device')}: {e.get('summary', '')}"
+            if e.get("via") == "cli" and e.get("typed"):
+                text += f" (you typed {_quoted(e['typed'])})"
+            elif e.get("via") == "unknown":
+                text += " (cause unknown: some CLI text was lost)"
+            elif e.get("via") == "outside":
+                text += " (changed outside the CLI tab)"
+            elif e.get("via") == "reload":
+                text += " (loaded from startup-config by a reload)"
             hint = (f"undo {n}" if n in open_ else "undone" if n in undone else "rewound" if n in gone else
                     "by ciscopktrewind" if e.get("ours") else
                     "rewind" if kind in ("added", "removed", "cable") else "")
@@ -259,6 +269,47 @@ def _cmd_lab_history(a, store: SnapshotStore) -> int:
     for row in reversed(rows[-a.n:]):
         print(row)
     return 0
+
+
+def _cmd_log(a, store: SnapshotStore) -> int:
+    """What was typed in the CLI tabs, oldest first (already redacted when it was stored)."""
+    from .lab import local_time
+    lab, close = _connect_lab()
+    try:
+        lab_id = _lab_id(store, lab.read_lab())
+    finally:
+        close()
+    entries, damaged = store.console_log(lab_id)
+    if a.device:
+        entries = [e for e in entries if e.get("device") == a.device]
+    if not a.all:
+        entries = [e for e in entries if not e.get("earlier")]
+    rows: list[str] = []
+    for e in entries:
+        when = "before  " if e.get("earlier") else local_time(e.get("at", ""))
+        pad = " " * len(when)
+        kind = e.get("kind")
+        if kind == "cmd":
+            rows.append(f"{when} {e.get('device')}: {e.get('prompt', '')}{e.get('text', '')}")
+        elif kind == "gap":
+            rows.append(f"{when} {e.get('device')}: [{e.get('text', 'some lines may be missing')}]")
+        elif kind == "out" and (e.get("error") or a.output):
+            for line in str(e.get("text", "")).splitlines():
+                if a.output or line.lstrip().startswith(("%", "^")):
+                    rows.append(f"{pad}   {line}")
+    if not rows:
+        print("Nothing to show (try --all or --output)." if entries else
+              "Nothing typed yet. The log fills while `ciscopktrewind start` is running.")
+    for row in rows[-a.n:] if a.n else rows:
+        print(row)
+    if damaged:
+        print(f"({damaged} damaged log line(s) skipped)")
+    return 0
+
+
+def _quoted(cmds):
+    from .lab import _quoted as q
+    return q(list(cmds))
 
 
 def _cmd_undo(a, store: SnapshotStore) -> int:
@@ -584,12 +635,20 @@ def build_parser() -> argparse.ArgumentParser:
     sa.add_argument("--max-polls", type=int, default=0, help=argparse.SUPPRESS)
     sa.add_argument("--save-quiet", type=float, default=30.0, help=argparse.SUPPRESS)
     sa.add_argument("--save-every", type=float, default=300.0, help=argparse.SUPPRESS)
+    sa.add_argument("--no-log", action="store_true", help="don't log what is typed in the CLI tabs")
     sa.set_defaults(func=_cmd_start)
 
     un = sub.add_parser("undo", help="undo the last change (or: undo R1, undo 6)")
     un.add_argument("target", nargs="?", help="a device name or a number from history")
     un.add_argument("--yes", action="store_true", help="don't ask first")
     un.set_defaults(func=_cmd_undo)
+
+    lg = sub.add_parser("log", help="what was typed in the CLI tabs (passwords hidden)")
+    lg.add_argument("device", nargs="?", help="only this device")
+    lg.add_argument("-n", type=int, default=40, help="how many lines (default 40, 0 = all)")
+    lg.add_argument("--output", action="store_true", help="also show what the devices printed")
+    lg.add_argument("--all", action="store_true", help="also show text from before watching began")
+    lg.set_defaults(func=_cmd_log)
 
     sv = sub.add_parser("save", help="take a save point of the whole lab now")
     sv.set_defaults(func=_cmd_save)

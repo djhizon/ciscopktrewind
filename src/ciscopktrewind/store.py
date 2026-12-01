@@ -260,8 +260,14 @@ class SnapshotStore:
             raise StoreError("not a lab id")
         return self.root / "labs" / lab_id
 
+    def _lab_write_dir(self, lab_id: str) -> Path:
+        """A lab's directory, for writing: the root is claimed first, like every write."""
+        path = self.lab_dir(lab_id)
+        self._claimed()
+        return self._private_dir(self._private_dir(path.parent) / lab_id)
+
     def append_timeline(self, lab_id: str, entry: dict) -> None:
-        ldir = self._private_dir(self.lab_dir(lab_id))
+        ldir = self._lab_write_dir(lab_id)
         self._append(ldir / "timeline.jsonl", json.dumps(entry, sort_keys=True) + "\n")
 
     def timeline(self, lab_id: str) -> list[dict]:
@@ -286,6 +292,60 @@ class SnapshotStore:
                     raise CorruptSnapshotError(f"timeline line {n} unreadable") from None
         return out
 
+    # -- console log (already redacted by console.py) --------------------------
+
+    def append_console(self, lab_id: str, entries: list[dict]) -> None:
+        """Append log entries (dicts with "at" and "device") to that day's file."""
+        if not entries:
+            return
+        cdir = self._private_dir(self._lab_write_dir(lab_id) / "console")
+        by_day: dict[str, list[str]] = {}
+        for e in entries:
+            day = str(e.get("at", ""))[:10].replace("-", "")
+            if not re.fullmatch(r"\d{8}", day):
+                raise StoreError(f"bad log time {e.get('at')!r}")
+            by_day.setdefault(day, []).append(json.dumps(e, sort_keys=True) + "\n")
+        for day, lines in sorted(by_day.items()):
+            self._append(cdir / f"{day}.jsonl", "".join(lines))
+
+    def console_log(self, lab_id: str) -> tuple[list[dict], int]:
+        """(entries oldest first, number of damaged lines skipped). Never raises on bad
+        lines: the log must never block a snapshot, an undo or a rewind."""
+        cdir = self.lab_dir(lab_id) / "console"
+        self._refuse_symlinks(cdir)
+        if not cdir.is_dir():
+            return [], 0
+        out, damaged = [], 0
+        for path in sorted(cdir.glob("[0-9]" * 8 + ".jsonl")):
+            self._refuse_symlinks(path)
+            lines = path.read_bytes().split(b"\n")
+            for n, line in enumerate(lines):
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line.decode("utf-8"))
+                    if not isinstance(entry, dict) or not isinstance(entry.get("at"), str):
+                        raise ValueError
+                    out.append(entry)
+                except ValueError:                      # includes UnicodeDecodeError
+                    if n < len(lines) - 1:              # a torn last line is not damage
+                        damaged += 1
+        return out, damaged
+
+    def console_cursor(self, lab_id: str) -> dict:
+        """Per device, where the log stands (hashes only, see console.py)."""
+        path = self.lab_dir(lab_id) / "console" / "cursor.json"
+        self._refuse_symlinks(path)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def save_console_cursor(self, lab_id: str, cursor: dict) -> None:
+        cdir = self._private_dir(self._lab_write_dir(lab_id) / "console")
+        self._write_atomic(cdir / "cursor.json", json.dumps(cursor, sort_keys=True))
+
     # -- whole-lab save points (for rewind) ----------------------------------
 
     def save_checkpoint(self, lab_id: str, data: bytes, *, reason: str, at: str,
@@ -293,7 +353,7 @@ class SnapshotStore:
         """Store a .pkt the lab saved of itself, with a manifest; prune old ones."""
         if not data:
             raise StoreError("empty save point")
-        cdir = self._private_dir(self._private_dir(self.lab_dir(lab_id)) / "checkpoints")
+        cdir = self._private_dir(self._lab_write_dir(lab_id) / "checkpoints")
         name = at.replace("-", "").replace(":", "")            # 20261201T101409Z
         if (cdir / f"{name}.pkt").exists():
             name += f"-{len(list(cdir.glob(name + '*.pkt')))}"
@@ -353,7 +413,7 @@ class SnapshotStore:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, path)
+            _replace(tmp, path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
@@ -382,7 +442,7 @@ class SnapshotStore:
             # Another thread may be creating the store right now: only our own
             # names (the marker, its temp file, devices/) count as "ours".
             foreign = [p.name for p in self.root.iterdir()
-                       if p.name not in (MARKER, "devices") and not p.name.startswith(f".{MARKER}.")]
+                       if p.name not in (MARKER, "devices", "labs") and not p.name.startswith(f".{MARKER}.")]
             if foreign:
                 raise StoreError(f"{self.root} already holds other files; refusing to take it over")
         new = not (self.root / MARKER).is_file()
@@ -419,7 +479,7 @@ class SnapshotStore:
                 f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, path)
+            _replace(tmp, path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
@@ -496,6 +556,20 @@ def _from_json(d: dict) -> Snapshot:
         taken_at=d["taken_at"],
     )
 
+
+
+def _replace(src: str, dst: Path) -> None:
+    """os.replace, retried briefly: on Windows it fails with "Access is denied" while
+    another thread or a reader has the destination open (CI, 2026-12-01)."""
+    import time
+    for attempt in range(40):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if _POSIX or attempt == 39:
+                raise
+            time.sleep(0.025)
 
 
 def _is_junction(p: Path) -> bool:

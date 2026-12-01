@@ -133,6 +133,11 @@ One JS call reads every device (IOS run+VLANs for types 0 router / 1 switch / 16
 New: `setup`/`status` (`pt_setup.py`: finds PT, installs the pinned v0.12.0 extension sha256 d2ef0372... after asking, manual steps if the folder isn't writable), `start` (whole-lab watcher, `lab.py` Watcher + `PTLab.read_lab`), numbered `history`, `undo [DEVICE|N]` (walks back, skips our own undos and rewound changes), `save`, `rewind [TIME|N]` (silent save points via `fileSaveToBytes`, opens a verified copy, checks routers/switches), save points at start / 30 s after a burst (at most every 5 min) / before undo and rewind, kept last 20 + newest per hour. Windows: store in %LOCALAPPDATA% made private with icacls, junctions refused, experimental CI job; NOT claimed until a real Windows + PT run. ADRs 0011-0012. 262 tests.
 Next: 0.2 = CLI session log (plan-cli-log.md, spikes S5-S7 first), then 0.3 = hosts/services/cables precise undo. PyPI release needs the user's PyPI account.
 
+### 0.2 measurements (2026-12-01): S5, S6, S7 all PASS
+- S5 (`spikes/spike_console_live.py`): 202 messy keystrokes (typos+backspace, Tab, ?, paging); completed console lines (up to the last newline) were never rewritten: 0 violations.
+- S7: one call reading run + console + prompt + uptime for R1+SW1: 6.5 KB, median 14 ms, p95 43 ms. Buffer overflow while polling: 22 trims stitched with the front-trim overlap rule, 0 gaps, 60/60 markers, 0 duplicates.
+- S6 (`spikes/spike_startup_reload.py`): **the console must be at `#` (enable) for wr/erase/reload**; an earlier run at `R1>` silently did nothing. `write memory` makes startup equal running; `erase startup-config` prompts `[confirm]`, then startup reads `startup-config is not present`; `reload` prompts `Proceed with reload? [confirm]`. Uptime (`d.getUpTime()`, **milliseconds**) drops to about 0. During boot (about 24 s) `d.isBooting()` is true and running-config reads **empty** (never partial), then full and identical. **Consequence:** `read_lab` must report booting devices as restarting, not drop them, or the watcher would log "removed".
+
 ## When the project is finished: remind the user to turn computer use off
 
 The user asked to be reminded. Things they turned on for this project:
@@ -161,3 +166,21 @@ The org-level "Computer use" toggle in Admin settings was already on before this
 Takeaway: supports decision 1 (own engine). Common cases work; numbered ACLs fail dangerously.
 
 Operational note: the bridge can drop briefly (the bridge log showed "waiting for PT" then "PT connected"). The real tool must retry or resume and never treat a timeout as a result.
+
+## 0.2 CLI session log: built and proven (2026-12-01, not committed yet)
+
+- New: `console.py` (stitch + parse, hash-only resume cursor), store console log (`labs/<lab>/console/<day>.jsonl`,
+  redacted before writing; damaged lines skipped, never blocks), one-call read with console/uptime/startup/booting,
+  watcher attribution (`you typed ...` / `changed outside the CLI tab` / `cause unknown: some CLI text was lost` /
+  `loaded from startup-config by the reload`), reload + startup-config events, `ciscopktrewind log`, `start --no-log`.
+- Fixed on the way: lab-level store writes now claim the store root (a fresh store could refuse itself).
+- Measured: PT cuts ~6,000 chars when the console buffer passes ~10,000 (6,011-6,068); used only to pick between
+  overlaps when output repeats. PT strips `--More--` once paging continues; while paused it is an unfinished line.
+  Switches print a log message on its own line and the typed echo on the next line, without a prompt.
+- Proof: `proof/run_v02.py` -> 11/11 (`proof/results/2026-12-01-v0.2.md`): 102 commands on R1+SW1 (plan said ~150),
+  4 buffer trims, typos, a secret, write/erase/write, reload with an unsaved change. Earlier runs failed only on the
+  harness (pager eating a letter; a retry re-sending a command), each time the log matched what the device received.
+- Open risk: Packet Tracer sometimes stops answering bridge calls for 30-60 s under load (seen in 3 of 5 runs),
+  then runs the queued call late. The watcher survives it and flags console gaps, but changes during a stall get
+  "cause unknown", and an unsaved change made and lost inside one stall can't be kept. Needs a spike (S13): cause,
+  frequency with/without a second client (e.g. Mats2208's MCP), and whether shorter reads help.
