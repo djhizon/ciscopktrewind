@@ -33,7 +33,7 @@ jobs:
           python -m pip install --upgrade pip pipx
           python -m pipx install "ciscopktrewind[pt] @ git+https://github.com/${{ github.repository }}@${{ github.sha }}"
           python -m pipx runpip ciscopktrewind check
-          python -m pipx runpip ciscopktrewind show packet-tracer-mcp | head -2
+          python -m pipx runpip ciscopktrewind show packet-tracer-mcp
       - name: The command starts and checks versions (no Packet Tracer here)
         shell: bash
         timeout-minutes: 5
