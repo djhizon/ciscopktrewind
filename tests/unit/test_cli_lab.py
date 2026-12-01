@@ -199,7 +199,7 @@ TYPED = ["", "", "R1#conf t\nR1(config)#interface GigabitEthernet0/1\nR1(config-
 
 
 def test_start_names_typed_commands_and_log_shows_them(monkeypatch, capsys):
-    lab = use(monkeypatch, ConsoleLab([R1, R1, SHUT], TYPED))
+    use(monkeypatch, ConsoleLab([R1, R1, SHUT], TYPED))
     assert cli.main(["start", "--max-polls", "3"]) == 0
     out = capsys.readouterr().out
     assert 'R1: interface GigabitEthernet0/1: shutdown (you typed "interface GigabitEthernet0/1", "shutdown"' in out

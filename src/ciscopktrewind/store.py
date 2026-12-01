@@ -24,6 +24,7 @@ own permissions there.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
@@ -31,6 +32,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -490,7 +493,7 @@ class SnapshotStore:
             fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | _NOFOLLOW, 0o600)
         except OSError as exc:
             raise StoreError(f"can't open {path.name}: {exc.strerror}") from None
-        with os.fdopen(fd, "r+b") as f:
+        with _APPEND_LOCK, os.fdopen(fd, "r+b") as f, _file_lock(f):
             size = f.seek(0, os.SEEK_END)
             if size:
                 f.seek(-1, os.SEEK_END)
@@ -503,6 +506,40 @@ class SnapshotStore:
             os.fsync(f.fileno())
         if _POSIX:
             os.chmod(path, 0o600)
+
+
+_APPEND_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _file_lock(f):
+    """Exclusive lock on an open file, across processes (`start` and `undo` both append
+    to the timeline). Without it the torn-line repair could cut another writer's line."""
+    if _POSIX:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        return
+    import msvcrt
+    pos = f.tell()
+    f.seek(0)
+    for _ in range(200):                       # LK_NBLCK fails at once if held: retry ~10 s
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            time.sleep(0.05)
+    else:
+        raise StoreError("the store is busy (another ciscopktrewind is writing)")
+    f.seek(pos)
+    try:
+        yield
+    finally:
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _identity_json(i: DeviceIdentity) -> dict:

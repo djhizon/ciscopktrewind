@@ -1,6 +1,5 @@
 """Watcher with the CLI log: attribution, reloads, startup-config events (offline)."""
 
-import json
 from pathlib import Path
 
 import pytest
