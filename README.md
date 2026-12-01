@@ -90,7 +90,7 @@ ciscopktrewind plan now.txt --to 3f9a1c --device R1    # commands to paste back
 
 | | Tested | Should work | Won't work |
 |---|---|---|---|
-| Python | 3.11, 3.12, 3.13 | newer | 3.10 or older |
+| Python | 3.11 to 3.14 | newer | 3.10 or older |
 | Packet Tracer | 9.0.0 (macOS) | 8.2 and newer | before 8.2 |
 | MCP Control Center extension | v0.12.0 (installed by `setup`) | | any other build: `ciscopktrewind setup --repair` |
 | packet-tracer-mcp | 0.12.x (installed with ciscopktrewind) | | other versions |

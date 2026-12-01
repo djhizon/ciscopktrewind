@@ -5,7 +5,7 @@ import pytest
 from ciscopktrewind import compat
 
 
-@pytest.mark.parametrize("v, verdict", [((3, 11), "tested"), ((3, 13), "tested"), ((3, 14), "should work"),
+@pytest.mark.parametrize("v, verdict", [((3, 11), "tested"), ((3, 13), "tested"), ((3, 14), "tested"), ((3, 15), "should work"),
                                         ((3, 10), "won't work")])
 def test_python(v, verdict):
     assert compat.check_python(v).verdict == verdict

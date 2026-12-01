@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 TESTED = {
-    "python": ((3, 11), (3, 12), (3, 13)),     # CI on Linux, macOS, Windows
+    "python": ((3, 11), (3, 12), (3, 13), (3, 14)),   # CI on Linux, macOS, Windows
     "packet_tracer": ("9.0.0",),               # proof runs (macOS)
     "packet_tracer_min": (8, 2),               # the extension's own minimum (its README)
     "bridge": "0.12",                          # packet-tracer-mcp, pinned in pyproject
@@ -42,8 +42,8 @@ def check_python(version: tuple[int, int]) -> Finding:
     if version in TESTED["python"]:
         return Finding("Python", found, "tested")
     if version > TESTED["python"][-1]:
-        return Finding("Python", found, "should work", "newer than the tested 3.11-3.13; "
-                       "if something breaks, install Python 3.13 and reinstall")
+        return Finding("Python", found, "should work", "newer than the tested 3.11-3.14; "
+                       "if something breaks, install Python 3.14 and reinstall")
     return Finding("Python", found, "won't work", "install Python 3.11 or newer from python.org, then reinstall")
 
 
