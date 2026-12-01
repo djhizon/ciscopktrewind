@@ -1,8 +1,8 @@
 """Snapshot store: private, content-addressed, append-only history.
 
-Layout under the root (default: ~/.local/state/ios-rewind, never the working dir):
+Layout under the root (default: ~/.local/state/ciscopktrewind, never the working dir):
 
-    .ios-rewind-store                           marker: this directory is ours
+    .ciscopktrewind-store                           marker: this directory is ours
     devices/<device-key>/device.json            identity, latest hostname
     devices/<device-key>/snapshots/<id>.json    one file per distinct state
     devices/<device-key>/history.jsonl          every time a state was seen, in order
@@ -41,8 +41,8 @@ from .normalize import state_digest
 from .parse import ConfigParseError
 from .redact import redact as _redact
 
-APP = "ios-rewind"
-MARKER = ".ios-rewind-store"
+APP = "ciscopktrewind"
+MARKER = ".ciscopktrewind-store"
 MIN_PREFIX = 6
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _PREFIX = re.compile(r"^[0-9a-f]{%d,64}$" % MIN_PREFIX)
@@ -68,12 +68,12 @@ class HistoryEntry:
 
 
 def default_root() -> Path:
-    """$IOS_REWIND_HOME (must be absolute), else $XDG_STATE_HOME/ios-rewind (ignored
-    if relative, as the XDG spec says), else ~/.local/state/ios-rewind."""
-    home = os.environ.get("IOS_REWIND_HOME")
+    """$CISCOPKTREWIND_HOME (must be absolute), else $XDG_STATE_HOME/ciscopktrewind (ignored
+    if relative, as the XDG spec says), else ~/.local/state/ciscopktrewind."""
+    home = os.environ.get("CISCOPKTREWIND_HOME")
     if home:
         if not os.path.isabs(home):
-            raise StoreError("IOS_REWIND_HOME must be an absolute path")
+            raise StoreError("CISCOPKTREWIND_HOME must be an absolute path")
         return Path(home)
     xdg = os.environ.get("XDG_STATE_HOME")
     if xdg and os.path.isabs(xdg):
@@ -218,7 +218,7 @@ class SnapshotStore:
         snap = self.load(identity, snapshot_id)
         text = snap.config_text if snap.config_text.endswith("\n") else snap.config_text + "\n"
         if snap.vlans:
-            text += "! ios-rewind: VLAN table (not part of running-config on this device)\n"
+            text += "! ciscopktrewind: VLAN table (not part of running-config on this device)\n"
             text += "".join(f"!   vlan {v.number} {v.name}\n" for v in snap.vlans)
         return _redact(text) if redact else text
 
@@ -247,7 +247,7 @@ class SnapshotStore:
                 raise StoreError(f"{self.root} already holds other files; refusing to take it over")
         self._private_dir(self.root)
         if not (self.root / MARKER).is_file():
-            self._write_atomic(self.root / MARKER, "ios-rewind snapshot store\n")
+            self._write_atomic(self.root / MARKER, "ciscopktrewind snapshot store\n")
 
     def _refuse_symlinks(self, path: Path) -> None:
         """No symlink anywhere from the root down to `path`."""

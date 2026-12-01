@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.plan import plan
-from ios_rewind.transports import TransportError
-from ios_rewind.transports.paste import render
-from ios_rewind.transports.pt import PTTransport
+from ciscopktrewind.plan import plan
+from ciscopktrewind.transports import TransportError
+from ciscopktrewind.transports.paste import render
+from ciscopktrewind.transports.pt import PTTransport
 
 R1 = (Path(__file__).resolve().parents[2] / "corpus/pt-9.0.0/r1-2911.running-config.txt").read_text()
 

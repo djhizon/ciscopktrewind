@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.model import VlanEntry
-from ios_rewind.normalize import canonical, state_digest
-from ios_rewind.parse import parse, render
+from ciscopktrewind.model import VlanEntry
+from ciscopktrewind.normalize import canonical, state_digest
+from ciscopktrewind.parse import parse, render
 
 CORPUS = Path(__file__).resolve().parents[2] / "corpus"
 CAPTURES = sorted(CORPUS.rglob("*.running-config.txt"))

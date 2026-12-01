@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.redact import REDACTED, find_secrets, redact
+from ciscopktrewind.redact import REDACTED, find_secrets, redact
 
 CASES = [
     # (line, secret that must disappear, what must stay)

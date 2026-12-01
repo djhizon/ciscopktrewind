@@ -191,7 +191,7 @@ def svg() -> str:
     tile = squircle_path()
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}" width="{SIZE}" height="{SIZE}" '
-        'role="img" aria-label="ios-rewind logo"><title>ios-rewind</title>'
+        'role="img" aria-label="ciscopktrewind logo"><title>ciscopktrewind</title>'
         "<defs>"
         '<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">'
         '<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EDEDF2"/></linearGradient>'

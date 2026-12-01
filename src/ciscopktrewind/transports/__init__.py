@@ -1,4 +1,4 @@
-"""How ios-rewind talks to a device. A transport reads state and types commands;
+"""How ciscopktrewind talks to a device. A transport reads state and types commands;
 it holds no restore logic (that's apply.py)."""
 
 from __future__ import annotations

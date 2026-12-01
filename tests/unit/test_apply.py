@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.apply import RestoreRefused, restore
-from ios_rewind.model import DeviceIdentity, VlanEntry
-from ios_rewind.store import SnapshotStore, new_snapshot
-from ios_rewind.transports import CommandResult, DeviceState, TransportError
+from ciscopktrewind.apply import RestoreRefused, restore
+from ciscopktrewind.model import DeviceIdentity, VlanEntry
+from ciscopktrewind.store import SnapshotStore, new_snapshot
+from ciscopktrewind.transports import CommandResult, DeviceState, TransportError
 
 R1 = (Path(__file__).resolve().parents[2] / "corpus/pt-9.0.0/r1-2911.running-config.txt").read_text()
 BROKEN = R1.replace("interface GigabitEthernet0/1\n", "interface GigabitEthernet0/1\n shutdown\n", 1)

@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Short records of the decisions that shape ios-rewind, each with the evidence behind it. Spike numbers refer to `HANDOFF.md` and `spikes/`.
+Short records of the decisions that shape ciscopktrewind, each with the evidence behind it. Spike numbers refer to `HANDOFF.md` and `spikes/`.
 
 - [0001. Own diff engine; hier_config only as a reference](0001-own-diff-engine.md)
 - [0002. Restore targets are device captures, never hand-written text](0002-targets-are-device-captures.md)

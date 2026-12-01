@@ -1,6 +1,6 @@
-"""Record a real ios-rewind session on Packet Tracer for the README demo.
+"""Record a real ciscopktrewind session on Packet Tracer for the README demo.
 
-Runs the actual `ios-rewind pt` commands (throwaway snapshot store) while playing a
+Runs the actual `ciscopktrewind pt` commands (throwaway snapshot store) while playing a
 student who breaks R1 in the middle of `pt watch`. Saves every command, its exact
 output and what the student typed to docs/demo/session.json; render_demo.py turns
 that into the GIF. Nothing in the demo is invented except the typing animation.
@@ -19,11 +19,11 @@ import threading
 import time
 from pathlib import Path
 
-from ios_rewind.transports import pt_bridge
-from ios_rewind.transports.pt import PTTransport
+from ciscopktrewind.transports import pt_bridge
+from ciscopktrewind.transports.pt import PTTransport
 
-BIN = str(Path(sys.executable).with_name("ios-rewind"))
-ENV = {**os.environ, "IOS_REWIND_HOME": tempfile.mkdtemp() + "/store"}
+BIN = str(Path(sys.executable).with_name("ciscopktrewind"))
+ENV = {**os.environ, "CISCOPKTREWIND_HOME": tempfile.mkdtemp() + "/store"}
 STUDENT = [  # (prompt shown, line typed), as in the PT CLI tab
     ("R1(config)#", "interface GigabitEthernet0/1"),
     ("R1(config-if)#", "shutdown"),
@@ -37,7 +37,7 @@ STUDENT_COMMANDS = [("global", "interface GigabitEthernet0/1"), ("", "shutdown")
 
 def run(args: list[str]) -> dict:
     r = subprocess.run([BIN, *args], capture_output=True, text=True, env=ENV, timeout=180)
-    return {"command": "ios-rewind " + " ".join(args), "output": (r.stdout + r.stderr).rstrip("\n")}
+    return {"command": "ciscopktrewind " + " ".join(args), "output": (r.stdout + r.stderr).rstrip("\n")}
 
 
 def main() -> None:
@@ -56,7 +56,7 @@ def main() -> None:
     assert all(s == 0 for s in statuses), statuses
     watch.wait(timeout=120)
     reader.join(timeout=5)
-    steps.append({"command": "ios-rewind pt watch R1", "output": "".join(lines).rstrip("\n"),
+    steps.append({"command": "ciscopktrewind pt watch R1", "output": "".join(lines).rstrip("\n"),
                   "student": STUDENT})
 
     start_id = next(l.split()[-1] for l in lines if "starting point" in l)

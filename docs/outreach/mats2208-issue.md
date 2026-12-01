@@ -32,7 +32,7 @@ I haven't found a separator-safe source in the Script Engine yet. One option is 
 
 **Body:**
 
-Hi! I'm building a small standalone library, **ios-rewind**, that snapshots IOS running-configs and restores them with verification. The target user is a student who breaks a working lab in the CLI and can't get back: IOS has no undo, and nobody saved the old config. I'd like it to fit your MCP cleanly, so I'm asking before writing any code against it.
+Hi! I'm building a small standalone library, **ciscopktrewind**, that snapshots IOS running-configs and restores them with verification. The target user is a student who breaks a working lab in the CLI and can't get back: IOS has no undo, and nobody saved the old config. I'd like it to fit your MCP cleanly, so I'm asking before writing any code against it.
 
 **What I've measured on PT 9.0.0 with your bridge** (standalone `PTCommandBridge`, no changes to your code):
 
@@ -44,7 +44,7 @@ Hi! I'm building a small standalone library, **ios-rewind**, that snapshots IOS 
 
 **Proposed shape (all optional, your call on every part):**
 
-- ios-rewind stays a separate package: pure Python, zero runtime dependencies, MIT. It never imports packet-tracer-mcp; it takes a `send_and_wait(js, timeout)` callable, like your use cases do.
+- ciscopktrewind stays a separate package: pure Python, zero runtime dependencies, MIT. It never imports packet-tracer-mcp; it takes a `send_and_wait(js, timeout)` callable, like your use cases do.
 - In your repo, a small PR adding an optional extra (e.g. `packet-tracer-mcp[rewind]`) and three tools in their own module: `pt_config_history`, `pt_config_diff`, `pt_config_restore` (restore by snapshot id only, `dry_run` first, replies using your `verified` / `verification` / `rejected_lines` vocabulary).
 - Optionally, a best-effort pre-apply snapshot in `IosApplyCheck.send`, so changes your own tools make become undoable too.
 - Without the extra installed, the tools return an install hint and nothing else changes. Existing replies stay byte-for-byte the same.
@@ -53,6 +53,6 @@ Hi! I'm building a small standalone library, **ios-rewind**, that snapshots IOS 
 Two questions:
 
 1. Would you accept an integration like this, or would you prefer it stays fully outside your repo?
-2. Your apply path always runs `write memory`. For undo, the last known-good startup-config is useful, so ios-rewind won't write memory by default. Is the unconditional `write memory` intentional, or would a flag be welcome?
+2. Your apply path always runs `write memory`. For undo, the last known-good startup-config is useful, so ciscopktrewind won't write memory by default. Is the unconditional `write memory` intentional, or would a flag be welcome?
 
 Thanks for the bridge. Working against it has been a pleasure: the `verified` / `rejected_lines` approach and the measured notes in `rough-edges.md` saved me a lot of time.

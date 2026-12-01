@@ -1,18 +1,18 @@
-"""`ios-rewind` command line (paste mode).
+"""`ciscopktrewind` command line (paste mode).
 
 Save a `show running-config` you copied from any IOS device, then later get the
 exact commands that take the device back to it:
 
-    ios-rewind snapshot working.txt --device R1
-    ios-rewind history --device R1
-    ios-rewind diff now.txt --to 3f9a1c --device R1
-    ios-rewind plan now.txt --to 3f9a1c --device R1      # paste the output into the CLI
+    ciscopktrewind snapshot working.txt --device R1
+    ciscopktrewind history --device R1
+    ciscopktrewind diff now.txt --to 3f9a1c --device R1
+    ciscopktrewind plan now.txt --to 3f9a1c --device R1      # paste the output into the CLI
 
-Live Packet Tracer (needs `pip install 'ios-rewind[pt]'` and PT's MCP Control Center open):
+Live Packet Tracer (needs `pip install 'ciscopktrewind[pt]'` and PT's MCP Control Center open):
 
-    ios-rewind pt watch R1 SW1           # snapshot automatically whenever a config changes
-    ios-rewind pt history R1
-    ios-rewind pt restore R1 --to 3f9a1c # shows the plan, asks, types it, verifies
+    ciscopktrewind pt watch R1 SW1           # snapshot automatically whenever a config changes
+    ciscopktrewind pt history R1
+    ciscopktrewind pt restore R1 --to 3f9a1c # shows the plan, asks, types it, verifies
 
 FILE may be "-" for standard input. Output never shows secrets unless you pass
 --show-secrets.
@@ -101,7 +101,7 @@ def _cmd_plan(a, store: SnapshotStore) -> int:
     text, held = paste.render(p, show_secrets=a.show_secrets)
     sys.stdout.write(text)
     if held:
-        print(f"ios-rewind: {held} line(s) with secrets left out; add --show-secrets to include them",
+        print(f"ciscopktrewind: {held} line(s) with secrets left out; add --show-secrets to include them",
               file=sys.stderr)
     return 0
 
@@ -241,7 +241,7 @@ def _cmd_pt_watch(a, store: SnapshotStore) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="ios-rewind", description="Snapshots and verified rollback for Cisco IOS configs.")
+    ap = argparse.ArgumentParser(prog="ciscopktrewind", description="Snapshots and verified rollback for Cisco IOS configs.")
     sub = ap.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("snapshot", help="save a `show running-config` as a snapshot")
@@ -268,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "plan":
             p.add_argument("--show-secrets", action="store_true")
         p.set_defaults(func=func)
-    pt = sub.add_parser("pt", help="live Packet Tracer (needs ios-rewind[pt])")
+    pt = sub.add_parser("pt", help="live Packet Tracer (needs ciscopktrewind[pt])")
     ptsub = pt.add_subparsers(dest="pt_command", required=True)
     ps = ptsub.add_parser("snapshot", help="save a device's current state")
     ps.add_argument("device")
@@ -296,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args, SnapshotStore())
     except (StoreError, ConfigParseError, UnsafePlanError, TransportError, RestoreRefused, OSError) as exc:
-        print(f"ios-rewind: error: {exc}", file=sys.stderr)
+        print(f"ciscopktrewind: error: {exc}", file=sys.stderr)
         return 1
 
 

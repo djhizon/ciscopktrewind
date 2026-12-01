@@ -1,14 +1,14 @@
-"""The published pass rate: ios-rewind restores on real Cisco Packet Tracer.
+"""The published pass rate: ciscopktrewind restores on real Cisco Packet Tracer.
 
 Every trial: capture a known-good state, type a student mistake (or several),
-then run the real restore (`ios_rewind.apply.restore` over PTTransport) and
+then run the real restore (`ciscopktrewind.apply.restore` over PTTransport) and
 record what happened. A trial counts as:
   pass  restore says "verified" (no rejected command, device back to the snapshot);
   fail  anything else (rejected command, mismatch, refusal, error);
   void  the mistake itself didn't take (PT rejected it, or it changed nothing),
         so there was nothing to undo. Voids are reported, never counted as passes.
 
-Usage (needs `pip install 'ios-rewind[pt]'`, PT open with R1 = 2911 and SW1 = 2960
+Usage (needs `pip install 'ciscopktrewind[pt]'`, PT open with R1 = 2911 and SW1 = 2960
 as in corpus/pt-9.0.0, and the MCP Control Center connected):
 
     python proof/run_pt.py                     # every fixed case
@@ -29,12 +29,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ios_rewind import __version__
-from ios_rewind.apply import RestoreRefused, restore
-from ios_rewind.store import SnapshotStore, new_snapshot
-from ios_rewind.transports import TransportError
-from ios_rewind.transports import pt_bridge
-from ios_rewind.transports.pt import PTTransport
+from ciscopktrewind import __version__
+from ciscopktrewind.apply import RestoreRefused, restore
+from ciscopktrewind.store import SnapshotStore, new_snapshot
+from ciscopktrewind.transports import TransportError
+from ciscopktrewind.transports import pt_bridge
+from ciscopktrewind.transports.pt import PTTransport
 
 # What a student types (indented = inside the sub-mode opened above). Grouped by
 # device. `conflicts` names mistakes that can't be combined in one trial.
@@ -94,7 +94,7 @@ def type_lines(t: PTTransport, lines: list[str]) -> list[int]:
 
 
 def run_trial(t: PTTransport, good, store: SnapshotStore, trial: Trial) -> None:
-    # Start from the good state (restoring with ios-rewind itself; must verify).
+    # Start from the good state (restoring with ciscopktrewind itself; must verify).
     back = restore(t, good, store, source="proof reset")
     if back.outcome not in ("verified", "nothing-to-do"):
         raise SystemExit(f"could not reset {trial.device} before {trial.mistakes}: {back.detail}")
@@ -171,7 +171,7 @@ def main() -> int:
     lines = [
         f"# Proof run {now:%Y-%m-%d %H:%M} UTC",
         "",
-        f"- ios-rewind {__version__}, Cisco Packet Tracer {json.loads(version) if version.startswith(chr(34)) else version}, "
+        f"- ciscopktrewind {__version__}, Cisco Packet Tracer {json.loads(version) if version.startswith(chr(34)) else version}, "
         f"{platform.system()} {platform.release()}, Python {platform.python_version()}",
         f"- Devices: R1 (2911), SW1 (2960-24TT). Random trials: {a.random} (seed {a.seed}).",
         f"- **{counts['pass']} pass, {counts['fail']} fail, {counts['void']} void: {rate} of scored trials verified.**",

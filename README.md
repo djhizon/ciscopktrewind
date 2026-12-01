@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="docs/brand/logo-512.png" width="220" height="220" alt="ios-rewind logo">
+  <img src="docs/brand/logo-512.png" width="220" height="220" alt="ciscopktrewind logo">
 </p>
 
-<h1 align="center"><b>ios-rewind</b></h1>
+<h1 align="center"><b>ciscopktrewind</b></h1>
 
 <p align="center"><b>Undo for Cisco IOS configs.</b> Automatic snapshots of every config change, and a restore that proves it worked.</p>
 
 <p align="center">
-  <img src="docs/demo/demo.gif" width="800" alt="Demo: ios-rewind watches R1, a student breaks it, ios-rewind restores it and verifies">
+  <img src="docs/demo/demo.gif" width="800" alt="Demo: ciscopktrewind watches R1, a student breaks it, ciscopktrewind restores it and verifies">
 </p>
 
 ## What it does
@@ -27,9 +27,9 @@ pip install -e '.[pt]'      # from a clone; Python 3.11+
 Open Packet Tracer with the [MCP Control Center](https://github.com/Mats2208/MCP-Packet-Tracer) extension (Extensions → MCP BUILDER), then:
 
 ```bash
-ios-rewind pt watch R1 SW1             # save a snapshot whenever a config changes
-ios-rewind pt history R1               # list the saved snapshots
-ios-rewind pt restore R1 --to 0d335b29 # show the plan, ask, restore, verify
+ciscopktrewind pt watch R1 SW1             # save a snapshot whenever a config changes
+ciscopktrewind pt history R1               # list the saved snapshots
+ciscopktrewind pt restore R1 --to 0d335b29 # show the plan, ask, restore, verify
 ```
 
 Add `--dry-run` to see the plan without changing anything.
@@ -37,8 +37,8 @@ Add `--dry-run` to see the plan without changing anything.
 ## Use it with any IOS device
 
 ```bash
-ios-rewind snapshot working.txt --device R1        # save a show running-config
-ios-rewind plan now.txt --to 3f9a1c --device R1    # commands to paste back
+ciscopktrewind snapshot working.txt --device R1        # save a show running-config
+ciscopktrewind plan now.txt --to 3f9a1c --device R1    # commands to paste back
 ```
 
 ## Safe by default

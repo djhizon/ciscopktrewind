@@ -3,9 +3,9 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from ios_rewind.model import ConfigNode, ConfigTree
-from ios_rewind.normalize import canonical
-from ios_rewind.parse import parse, render
+from ciscopktrewind.model import ConfigNode, ConfigTree
+from ciscopktrewind.normalize import canonical
+from ciscopktrewind.parse import parse, render
 
 # A config line: printable, no leading space, not something parse treats as noise.
 _word = st.text(alphabet=st.characters(min_codepoint=33, max_codepoint=126, exclude_characters="!^#"), min_size=1, max_size=12)

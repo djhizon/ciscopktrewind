@@ -8,7 +8,7 @@ make_logo.py draws), so the background is removed exactly, not guessed:
     darkness becomes the shadow's opacity (pure black at that alpha);
   - on the tile's edge: alpha = how much of the pixel the tile covers (4x4 samples).
 
-Needs Pillow (dev only, not a dependency of ios-rewind). Usage:
+Needs Pillow (dev only, not a dependency of ciscopktrewind). Usage:
     python docs/brand/make_logo.py && python docs/brand/export_png.py
 """
 

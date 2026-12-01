@@ -1,5 +1,5 @@
-from ios_rewind.model import VlanEntry
-from ios_rewind.normalize import canonical, config_digest, state_digest
+from ciscopktrewind.model import VlanEntry
+from ciscopktrewind.normalize import canonical, config_digest, state_digest
 
 CAPTURE = "Building configuration...\n\nCurrent configuration : 940 bytes\n!\nhostname R1\n!\ninterface Gi0/0\n no shutdown\n!\nend\n"
 

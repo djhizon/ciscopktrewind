@@ -2,14 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.cli import main
+from ciscopktrewind.cli import main
 
 R1 = (Path(__file__).resolve().parents[2] / "corpus/pt-9.0.0/r1-2911.running-config.txt").read_text()
 
 
 @pytest.fixture(autouse=True)
 def store_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("IOS_REWIND_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CISCOPKTREWIND_HOME", str(tmp_path / "state"))
 
 
 def save(tmp_path, text, name="good.txt"):
@@ -76,7 +76,7 @@ def test_nothing_to_do(tmp_path, capsys):
 def test_errors_are_one_line_and_exit_1(tmp_path, capsys):
     assert main(["show", "nothex", "--device", "R1"]) == 1
     err = capsys.readouterr().err
-    assert err.startswith("ios-rewind: error:") and err.count("\n") == 1
+    assert err.startswith("ciscopktrewind: error:") and err.count("\n") == 1
     assert main(["plan", str(tmp_path / "missing.txt"), "--to", "abcdef", "--device", "R1"]) == 1
 
 

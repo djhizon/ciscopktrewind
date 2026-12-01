@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.model import VlanEntry
-from ios_rewind.plan import diff_is_empty, plan, to_commands
+from ciscopktrewind.model import VlanEntry
+from ciscopktrewind.plan import diff_is_empty, plan, to_commands
 
 R1 = (Path(__file__).resolve().parents[2] / "corpus/pt-9.0.0/r1-2911.running-config.txt").read_text()
 
@@ -211,6 +211,6 @@ def test_unknown_vlan_table_means_no_vlan_steps():
 
 @pytest.mark.parametrize("bad", ["reload", "erase startup-config", "copy run start", "do show run", "delete flash:x"])
 def test_dangerous_target_lines_are_refused(bad):
-    from ios_rewind.plan import UnsafePlanError
+    from ciscopktrewind.plan import UnsafePlanError
     with pytest.raises(UnsafePlanError):
         plan(R1, R1 + bad + "\n")

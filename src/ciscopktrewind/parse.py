@@ -46,7 +46,9 @@ def parse(text: str) -> ConfigTree:
         if indent == 0 and stripped == "end":
             continue
         if indent == 0 and _BANNER.match(stripped):
-            text_, i = _read_banner(stripped, lines, i)
+            # Banner text is kept exactly: don't trim the first line's trailing spaces,
+            # they may be inside the banner (found by the property tests).
+            text_, i = _read_banner(raw.lstrip(" "), lines, i)
             node: list = [text_, []]
         else:
             node = [stripped, []]
@@ -81,7 +83,7 @@ def _read_banner(first: str, lines: list[str], i: int) -> tuple[str, int]:
         raise ConfigParseError(f"banner without a delimiter: {first!r}")
     delim, body = start
     if delim in body:
-        return first, i
+        return first.rstrip(), i              # one-line banner: spaces after it aren't part of it
     parts = [first]
     while i < len(lines):
         raw = lines[i].replace("\r", "")

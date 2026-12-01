@@ -1,8 +1,8 @@
-"""Proof run: the installed `ios-rewind pt ...` commands against real Packet Tracer,
+"""Proof run: the installed `ciscopktrewind pt ...` commands against real Packet Tracer,
 using an already-running bridge (the spike bridge stands in for Mats2208's MCP).
 
 snapshot -> watch (a "student" breaks R1 mid-watch) -> history -> restore --yes.
-Throwaway store via IOS_REWIND_HOME. Needs pt_bridge_server.py running.
+Throwaway store via CISCOPKTREWIND_HOME. Needs pt_bridge_server.py running.
 """
 
 import json
@@ -15,14 +15,14 @@ from pathlib import Path
 
 from pt_send import send
 
-BIN = str(Path(sys.executable).with_name("ios-rewind"))
-ENV = {**os.environ, "IOS_REWIND_HOME": tempfile.mkdtemp() + "/store"}
+BIN = str(Path(sys.executable).with_name("ciscopktrewind"))
+ENV = {**os.environ, "CISCOPKTREWIND_HOME": tempfile.mkdtemp() + "/store"}
 
 
 def ior(*args: str) -> str:
     r = subprocess.run([BIN, *args], capture_output=True, text=True, env=ENV, timeout=180)
     out = (r.stdout + r.stderr).strip()
-    print(f"$ ios-rewind {' '.join(args)}   [exit {r.returncode}]\n{out}\n")
+    print(f"$ ciscopktrewind {' '.join(args)}   [exit {r.returncode}]\n{out}\n")
     return out
 
 
@@ -43,7 +43,7 @@ if __name__ == "__main__":
     print("student types:", student_types(["interface GigabitEthernet0/1", " shutdown",
                                            "no access-list 101", "access-list 101 permit ip any any"]))
     out, _ = watch.communicate(timeout=120)
-    print(f"$ ios-rewind pt watch R1 --interval 1   [exit {watch.returncode}]\n{out.strip()}\n")
+    print(f"$ ciscopktrewind pt watch R1 --interval 1   [exit {watch.returncode}]\n{out.strip()}\n")
 
     ior("pt", "history", "R1")
     ior("pt", "restore", "R1", "--to", good[:8], "--dry-run")

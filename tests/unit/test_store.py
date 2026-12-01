@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from ios_rewind.model import DeviceIdentity, VlanEntry
-from ios_rewind.normalize import state_digest
-from ios_rewind.store import (
+from ciscopktrewind.model import DeviceIdentity, VlanEntry
+from ciscopktrewind.normalize import state_digest
+from ciscopktrewind.store import (
     CorruptSnapshotError,
     SnapshotStore,
     StoreError,
@@ -150,15 +150,15 @@ def test_import_marks_origin_and_keeps_id_honest(store):
 
 
 def test_default_root_respects_env(monkeypatch, tmp_path):
-    monkeypatch.setenv("IOS_REWIND_HOME", str(tmp_path / "custom"))
+    monkeypatch.setenv("CISCOPKTREWIND_HOME", str(tmp_path / "custom"))
     assert default_root() == tmp_path / "custom"
-    monkeypatch.delenv("IOS_REWIND_HOME")
+    monkeypatch.delenv("CISCOPKTREWIND_HOME")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
-    assert default_root() == tmp_path / "xdg" / "ios-rewind"
+    assert default_root() == tmp_path / "xdg" / "ciscopktrewind"
 
 
 def test_default_root_is_never_the_working_directory(monkeypatch, tmp_path):
-    monkeypatch.delenv("IOS_REWIND_HOME", raising=False)
+    monkeypatch.delenv("CISCOPKTREWIND_HOME", raising=False)
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
     monkeypatch.chdir(tmp_path)
     assert not str(default_root()).startswith(str(tmp_path))
@@ -260,13 +260,13 @@ def test_latest_reports_the_latest_sighting(store):
     assert store.latest(ID).taken_at == "2026-12-01T12:00:00Z"
 
 
-@pytest.mark.parametrize("env", ["IOS_REWIND_HOME", "XDG_STATE_HOME"])
+@pytest.mark.parametrize("env", ["CISCOPKTREWIND_HOME", "XDG_STATE_HOME"])
 def test_relative_locations_are_not_used(monkeypatch, tmp_path, env):
-    monkeypatch.delenv("IOS_REWIND_HOME", raising=False)
+    monkeypatch.delenv("CISCOPKTREWIND_HOME", raising=False)
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(env, ".")
-    if env == "IOS_REWIND_HOME":
+    if env == "CISCOPKTREWIND_HOME":
         with pytest.raises(StoreError):
             default_root()
     else:

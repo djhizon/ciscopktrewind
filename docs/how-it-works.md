@@ -1,8 +1,10 @@
-# How ios-rewind works, and how it was proven
+# How ciscopktrewind works, and how it was proven
 
 The README covers using the tool. This page is the detail behind it.
 
 ## Proof
+
+_The proof records dated 2026-12-01 show the tool's earlier name, `ios-rewind`; it was renamed to `ciscopktrewind` the same day. The records are kept exactly as they were run._
 
 On real Cisco Packet Tracer 9.0.0 (2911 router, 2960 switch): 22 fixed student mistakes plus 60 random combinations of up to three at once.
 
@@ -24,7 +26,7 @@ Each of these was measured on a real device before the code was written (experim
 ## How a restore runs
 
 1. Read the device. Refuse if the snapshot belongs to a different device (model + serial).
-2. Plan the commands with the IOS rules in [`src/ios_rewind/rules/ios.py`](../src/ios_rewind/rules/ios.py).
+2. Plan the commands with the IOS rules in [`src/ciscopktrewind/rules/ios.py`](../src/ciscopktrewind/rules/ios.py).
 3. Read the device again just before typing; stop if it changed (someone is typing).
 4. Save the current state first, so the restore itself can be undone.
 5. Type the plan, stopping at the first rejected command.
@@ -34,7 +36,7 @@ Each of these was measured on a real device before the code was written (experim
 
 - Pasted snapshots need explicit confirmation, and a pasted config without a VLAN table never deletes VLANs.
 - Plans can't contain `reload`, `erase`, `copy`, `write`, `do` or `end`, whatever a snapshot says.
-- Snapshots hold password hashes, so they live in a private store (`~/.local/state/ios-rewind`, owner-only, checksummed, symlinks refused). Everything shown, exported, diffed or pasted hides secrets unless you pass `--show-secrets`.
+- Snapshots hold password hashes, so they live in a private store (`~/.local/state/ciscopktrewind`, owner-only, checksummed, symlinks refused). Everything shown, exported, diffed or pasted hides secrets unless you pass `--show-secrets`.
 
 ## Full limitations
 
@@ -44,7 +46,7 @@ Each of these was measured on a real device before the code was written (experim
 - Can't undo `reload`, `erase`, or deleted crypto keys.
 - Rebuilding an ACL leaves the port without that ACL for a few commands.
 - On Windows the snapshot store doesn't set file permissions; it relies on your user profile's.
-- `ios-rewind[pt]` uses non-public parts of packet-tracer-mcp, so it's pinned to 0.12.x.
+- `ciscopktrewind[pt]` uses non-public parts of packet-tracer-mcp, so it's pinned to 0.12.x.
 
 ## How it was built
 

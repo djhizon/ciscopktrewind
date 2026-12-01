@@ -49,7 +49,7 @@ def restore(
     *,
     dry_run: bool = False,
     confirm_imported: bool = False,
-    source: str = "ios-rewind",
+    source: str = "ciscopktrewind",
 ) -> RestoreResult:
     state = transport.read_state()
     if device_key(state.identity) != device_key(target.identity):

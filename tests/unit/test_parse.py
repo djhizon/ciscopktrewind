@@ -1,7 +1,7 @@
 import pytest
 
-from ios_rewind.model import ConfigNode, ConfigTree
-from ios_rewind.parse import ConfigParseError, parse, render
+from ciscopktrewind.model import ConfigNode, ConfigTree
+from ciscopktrewind.parse import ConfigParseError, parse, render
 
 
 def texts(tree: ConfigTree) -> list:
@@ -87,3 +87,14 @@ def test_round_trip_is_stable():
     text = "interface Gi0/0\n description uplink, to core\n ip address 10.0.0.1 255.255.255.0\nbanner motd ^CA\nB^C\nline vty 0 4\n login\n"
     assert render(parse(text)) == text
     assert parse(render(parse(text))) == parse(text)
+
+
+def test_banner_first_line_keeps_its_trailing_spaces():
+    # Found by the property tests: "banner motd ^C " + newline lost the space.
+    text = "banner motd ^C \nsecond line^C\n"
+    assert parse(text).nodes[0].text == "banner motd ^C \nsecond line^C"
+    assert parse(render(parse(text))) == parse(text)
+
+
+def test_one_line_banner_drops_spaces_after_it():
+    assert parse("banner motd ^CHi^C   \n").nodes[0].text == "banner motd ^CHi^C"

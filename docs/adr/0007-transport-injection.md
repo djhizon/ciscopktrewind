@@ -8,7 +8,7 @@ Mats2208's MCP owns the PT bridge and its token. Reimplementing his protocol wou
 
 ## Decision
 
-`PTTransport` takes a `send_and_wait(js, timeout)` callable. The CLI's `pt` commands get one from `ios-rewind[pt]`, which imports his bridge lazily: it uses his running bridge or hosts one. The core imports nothing of his.
+`PTTransport` takes a `send_and_wait(js, timeout)` callable. The CLI's `pt` commands get one from `ciscopktrewind[pt]`, which imports his bridge lazily: it uses his running bridge or hosts one. The core imports nothing of his.
 
 ## Consequences
 

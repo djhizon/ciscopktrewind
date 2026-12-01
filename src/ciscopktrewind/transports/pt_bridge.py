@@ -1,8 +1,8 @@
-"""Reach Packet Tracer through Mats2208's bridge (optional extra: ios-rewind[pt]).
+"""Reach Packet Tracer through Mats2208's bridge (optional extra: ciscopktrewind[pt]).
 
 packet-tracer-mcp is imported only here, only when a `pt` command runs, so the
 core library keeps zero dependencies. His code owns the bridge and its token;
-ios-rewind passes the token only to the bridge on 127.0.0.1 and never stores,
+ciscopktrewind passes the token only to the bridge on 127.0.0.1 and never stores,
 prints or logs it.
 
 `connect()` uses the bridge his MCP server is already running if there is one;
@@ -22,7 +22,7 @@ from collections.abc import Callable
 
 from . import TransportError
 
-INSTALL_HINT = "live Packet Tracer commands need the optional extra: pip install 'ios-rewind[pt]'"
+INSTALL_HINT = "live Packet Tracer commands need the optional extra: pip install 'ciscopktrewind[pt]'"
 
 
 def _load():
@@ -71,7 +71,7 @@ class BridgeSender:
         return f"BridgeSender(port={self.port}, hosted={self.hosted is not None})"
 
     def __call__(self, js: str, timeout: float) -> str | None:
-        rid = f"ios-rewind-{uuid.uuid4().hex}"   # unique per call: a late reply can't be misread
+        rid = f"ciscopktrewind-{uuid.uuid4().hex}"   # unique per call: a late reply can't be misread
         body = (self._report(self.port, self._token, rid)
                 + ";try{" + js + "}catch(__e){reportResult('PT_ERROR: '+__e);}")
         if _post(f"{self._base}/queue?t={self._t}", body, 5.0) != 200:

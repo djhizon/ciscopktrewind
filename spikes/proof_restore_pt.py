@@ -11,10 +11,10 @@ import tempfile
 
 from pt_send import send
 
-from ios_rewind.apply import RestoreRefused, restore
-from ios_rewind.model import DeviceIdentity
-from ios_rewind.store import SnapshotStore, new_snapshot
-from ios_rewind.transports.pt import PTTransport
+from ciscopktrewind.apply import RestoreRefused, restore
+from ciscopktrewind.model import DeviceIdentity
+from ciscopktrewind.store import SnapshotStore, new_snapshot
+from ciscopktrewind.transports.pt import PTTransport
 
 
 def type_mistake(device: str, lines: list[str]) -> list[int]:

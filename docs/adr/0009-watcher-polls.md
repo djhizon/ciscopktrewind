@@ -8,7 +8,7 @@ Students type in PT's CLI tab, which no tool call sees, so hooking into tool cal
 
 ## Decision
 
-`ios-rewind pt watch` reads each device about once a second and saves a snapshot whenever the state hash changes.
+`ciscopktrewind pt watch` reads each device about once a second and saves a snapshot whenever the state hash changes.
 
 ## Consequences
 

@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ios-rewind"
+name = "ciscopktrewind"
 version = "0.0.1"
 description = "Snapshots and verified rollback for Cisco IOS configs, for labs where a typo shouldn't cost an afternoon."
 readme = "README.md"
@@ -15,10 +15,10 @@ authors = [{ name = "djhizon" }]
 dependencies = []
 
 [project.scripts]
-ios-rewind = "ios_rewind.cli:main"
+ciscopktrewind = "ciscopktrewind.cli:main"
 
 [project.optional-dependencies]
-# Live Packet Tracer commands (`ios-rewind pt ...`). Pinned narrowly: we use the
+# Live Packet Tracer commands (`ciscopktrewind pt ...`). Pinned narrowly: we use the
 # bridge modules inside packet-tracer-mcp, which are not a public API.
 pt = ["packet-tracer-mcp>=0.12,<0.13"]
 dev = ["pytest>=8", "hypothesis>=6.100", "pyflakes>=3"]

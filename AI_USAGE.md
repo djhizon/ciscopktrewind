@@ -1,6 +1,6 @@
 # How AI was used
 
-ios-rewind was built with AI assistance, and this file says how, plainly. The point of the project is a tool you can trust, so the way it was made should be checkable too.
+ciscopktrewind was built with AI assistance, and this file says how, plainly. The point of the project is a tool you can trust, so the way it was made should be checkable too.
 
 ## Who did what
 

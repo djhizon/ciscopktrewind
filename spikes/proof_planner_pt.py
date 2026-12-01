@@ -1,6 +1,6 @@
-"""Proof run: ios-rewind's own planner on a real Packet Tracer router.
+"""Proof run: ciscopktrewind's own planner on a real Packet Tracer router.
 
-Same idea as spike 1, with `ios_rewind.plan` instead of hier_config:
+Same idea as spike 1, with `ciscopktrewind.plan` instead of hier_config:
   baseline = a fresh capture of R1;
   for each mistake: reset to baseline (with our own planner), type the mistake,
   capture, plan the undo, type it (never `end`), capture again, and require
@@ -15,8 +15,8 @@ import sys
 
 from pt_send import send
 
-from ios_rewind.normalize import config_digest
-from ios_rewind.plan import diff_is_empty, plan, to_commands
+from ciscopktrewind.normalize import config_digest
+from ciscopktrewind.plan import diff_is_empty, plan, to_commands
 
 DEVICE = "R1"
 

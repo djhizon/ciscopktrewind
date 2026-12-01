@@ -1,4 +1,4 @@
-# ios-rewind: architecture plan (draft 1, 2026-12-01)
+# ciscopktrewind: architecture plan (draft 1, 2026-12-01)
 
 Produced by a Fable architecture review of the spikes and of Mats2208/MCP-Packet-Tracer (ref clone: `~/Projects/MCP-Packet-Tracer-ref`, commit bd3bc03). The lead checked the key claims against the code (write memory, comma split, request-ID bug). Three decisions are still open; see the end.
 
@@ -16,7 +16,7 @@ Produced by a Fable architecture review of the spikes and of Mats2208/MCP-Packet
 
 **Diff engine:** our own (recommended), with hier_config kept as a dev-only test oracle. Zero runtime dependencies.
 
-Modules under `src/ios_rewind/`:
+Modules under `src/ciscopktrewind/`:
 
 | Module | Responsibility |
 |---|---|
@@ -78,7 +78,7 @@ The sha256 detects corruption, not a local attacker with write access; the docs 
 
 ## 4. Engineering method
 
-**Layout:** `src/ios_rewind/`, `tests/{unit,golden,property}/`, `corpus/`, `proof/`, `docs/adr/`, `spikes/`.
+**Layout:** `src/ciscopktrewind/`, `tests/{unit,golden,property}/`, `corpus/`, `proof/`, `docs/adr/`, `spikes/`.
 
 **Testing:**
 - **Unit:** rule tables and the parser.

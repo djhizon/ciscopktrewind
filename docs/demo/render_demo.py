@@ -27,9 +27,9 @@ LINE_H, PAD, TOP = 21, 22, 92          # terminal line height, inner padding, wi
 MAX_LINES = (H - TOP - 44 - PAD) // LINE_H
 
 CAPTIONS = {
-    "ios-rewind pt watch R1": "1  Watch a router: every change is saved",
-    "ios-rewind pt history R1": "3  Every state is kept",
-    "ios-rewind pt restore R1": "4  Rewind, and prove it worked",
+    "ciscopktrewind pt watch R1": "1  Watch a router: every change is saved",
+    "ciscopktrewind pt history R1": "3  Every state is kept",
+    "ciscopktrewind pt restore R1": "4  Rewind, and prove it worked",
 }
 
 
@@ -120,7 +120,7 @@ def build(session: dict) -> Movie:
                 m.frame(260)
             m.frame(700)
             m.inset = None
-            m.caption = "2  ...and ios-rewind saved it within a second"
+            m.caption = "2  ...and ciscopktrewind saved it within a second"
             for ln in out[2:]:
                 m.print(ln, 300)
             m.frame(2200)
@@ -134,7 +134,7 @@ def build(session: dict) -> Movie:
     logo = Image.open(HERE.parent / "brand" / "logo-256.png").convert("RGBA").resize((180, 180), Image.LANCZOS)
     end.paste(logo, ((W - 180) // 2, 120), logo)
     d = ImageDraw.Draw(end)
-    for text, font, colour, y in (("ios-rewind", CAP, TEXT, 320), ("Undo for Cisco IOS configs", SMALL, DIM, 356),
+    for text, font, colour, y in (("ciscopktrewind", CAP, TEXT, 320), ("Undo for Cisco IOS configs", SMALL, DIM, 356),
                                   ("github.com/djhizon/ciscopktrewind", SMALL, BLUE, 390)):
         tw = d.textlength(text, font=font)
         d.text(((W - tw) / 2, y), text, font=font, fill=colour)

@@ -6,8 +6,8 @@ import types
 
 import pytest
 
-from ios_rewind.transports import TransportError
-from ios_rewind.transports import pt_bridge
+from ciscopktrewind.transports import TransportError
+from ciscopktrewind.transports import pt_bridge
 
 TOKEN = "tok_" + "x" * 40
 
@@ -61,7 +61,7 @@ def test_missing_extra_gives_an_install_hint(monkeypatch):
         return real_import(name, *a, **k)
 
     monkeypatch.setattr(builtins, "__import__", no_ptmcp)
-    with pytest.raises(TransportError, match=r"ios-rewind\[pt\]"):
+    with pytest.raises(TransportError, match=r"ciscopktrewind\[pt\]"):
         pt_bridge._load()
 
 

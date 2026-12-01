@@ -1,12 +1,12 @@
-"""`ios-rewind pt ...` with a scripted device instead of Packet Tracer."""
+"""`ciscopktrewind pt ...` with a scripted device instead of Packet Tracer."""
 
 from pathlib import Path
 
 import pytest
 
-from ios_rewind import cli
-from ios_rewind.model import DeviceIdentity
-from ios_rewind.transports import CommandResult, DeviceState, TransportError
+from ciscopktrewind import cli
+from ciscopktrewind.model import DeviceIdentity
+from ciscopktrewind.transports import CommandResult, DeviceState, TransportError
 
 R1 = (Path(__file__).resolve().parents[2] / "corpus/pt-9.0.0/r1-2911.running-config.txt").read_text()
 BROKEN = R1.replace("interface GigabitEthernet0/1\n", "interface GigabitEthernet0/1\n shutdown\n", 1)
@@ -30,7 +30,7 @@ class Device:
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("IOS_REWIND_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CISCOPKTREWIND_HOME", str(tmp_path / "state"))
 
 
 def use(monkeypatch, device):
@@ -121,7 +121,7 @@ def test_watch_survives_a_bridge_blip(monkeypatch, capsys):
 
 def test_missing_extra_is_a_one_line_error(monkeypatch, capsys):
     def no_extra(name):
-        raise TransportError("live Packet Tracer commands need the optional extra: pip install 'ios-rewind[pt]'")
+        raise TransportError("live Packet Tracer commands need the optional extra: pip install 'ciscopktrewind[pt]'")
     monkeypatch.setattr(cli, "_connect_pt", no_extra)
     assert cli.main(["pt", "snapshot", "R1"]) == 1
-    assert "ios-rewind[pt]" in capsys.readouterr().err
+    assert "ciscopktrewind[pt]" in capsys.readouterr().err

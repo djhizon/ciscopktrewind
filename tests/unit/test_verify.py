@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from ios_rewind.model import DeviceIdentity, VlanEntry
-from ios_rewind.store import new_snapshot
-from ios_rewind.verify import verify
+from ciscopktrewind.model import DeviceIdentity, VlanEntry
+from ciscopktrewind.store import new_snapshot
+from ciscopktrewind.verify import verify
 
 R1 = (Path(__file__).resolve().parents[2] / "corpus/pt-9.0.0/r1-2911.running-config.txt").read_text()
 ID = DeviceIdentity("2911", "S1", "R1")
