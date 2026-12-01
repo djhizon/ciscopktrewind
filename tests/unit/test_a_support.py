@@ -142,6 +142,11 @@ def envelope_reply(rid, data, ok=True):
     return json.dumps({"rid": rid, "ok": ok, "data": data} if ok else {"rid": rid, "ok": False, "error": data})
 
 
+# A cold node start on a busy Windows CI runner (antivirus scanning node.exe) can take many
+# seconds before the stand-in extension's first poll.
+NODE_START_S = 45.0
+
+
 def wait_until(cond, timeout=8.0, step=0.02):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -206,7 +211,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 
 class NodeExtension:
-    def __init__(self, tmp_path, port, token=TOKEN, seconds=30, mode="normal"):
+    def __init__(self, tmp_path, port, token=TOKEN, seconds=60, mode="normal"):
         script = tmp_path / "fake_extension.js"
         script.write_text(NODE_EXTENSION, encoding="utf-8")
         self.holdfile = tmp_path / "hold"

@@ -20,7 +20,7 @@ from ciscopktrewind.transports import TransportError, bridge_host, pt_bridge
 from ciscopktrewind.transports.bridge_host import BridgeHost, _bind_exclusive
 from ciscopktrewind.transports.guard import MisdeliveredReply, envelope, guarded, open_envelope
 from ciscopktrewind.transports.pt_bridge import NoReply, seal
-from test_a_support import (OTHER_TOKEN, TOKEN, NodeExtension, StubPT, echo_js, envelope_reply, free_port,
+from test_a_support import (NODE_START_S, OTHER_TOKEN, TOKEN, NodeExtension, StubPT, echo_js, envelope_reply, free_port,
                             http_get, http_post, isolate_token, needs_node, run_node, wait_until)
 
 T = urllib.parse.quote(TOKEN, safe="")
@@ -531,7 +531,7 @@ def test_rehost_hosts_with_the_senders_token_even_if_the_env_changes(port, monke
 
 def node_rig(tmp_path, port, mode):
     ext = NodeExtension(tmp_path, port, mode=mode)
-    s = pt_bridge.connect(port=port, wait_for_pt=15, poll=0.05)
+    s = pt_bridge.connect(port=port, wait_for_pt=NODE_START_S, poll=0.05)
     s.hosted._longpoll = 0.2
     return ext, s
 

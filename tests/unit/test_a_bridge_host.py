@@ -16,7 +16,7 @@ from ciscopktrewind.transports import bridge_host
 from ciscopktrewind.transports.bridge_host import BridgeHost, token_fingerprint
 from ciscopktrewind.transports.guard import envelope
 from ciscopktrewind.transports.pt_bridge import seal
-from test_a_support import (NODE, OTHER_TOKEN, TOKEN, NodeExtension, http_get, http_post, isolate_token,
+from test_a_support import (NODE, NODE_START_S, OTHER_TOKEN, TOKEN, NodeExtension, http_get, http_post, isolate_token,
                             needs_node, run_node, wait_until)
 
 T = urllib.parse.quote(TOKEN, safe="")
@@ -249,7 +249,7 @@ def test_token_path_is_one_the_extension_searches(file_token, monkeypatch, tmp_p
 def test_node_extension_runs_a_batch_and_each_reply_finds_its_rid(host, tmp_path):
     ext = NodeExtension(tmp_path, host.port)
     try:
-        assert wait_until(lambda: host.polls > 0)
+        assert wait_until(lambda: host.polls > 0, NODE_START_S)
         rids = [f"ciscopktrewind-{i:032x}" for i in range(5)]
         from ciscopktrewind.transports.bridge_host import report_result_js
         for r in rids:      # queued together: the extension gets them in one /next
@@ -265,7 +265,7 @@ def test_node_extension_runs_a_batch_and_each_reply_finds_its_rid(host, tmp_path
 def test_node_extension_with_a_wrong_token_is_rejected_and_noticed(host, tmp_path):
     ext = NodeExtension(tmp_path, host.port, token=OTHER_TOKEN)
     try:
-        assert wait_until(lambda: host.status_dict()["unauth_recent"])
+        assert wait_until(lambda: host.status_dict()["unauth_recent"], NODE_START_S)
         assert host.polls == 0 and not host.is_connected
     finally:
         ext.stop()

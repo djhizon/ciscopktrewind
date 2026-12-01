@@ -17,7 +17,7 @@ from ciscopktrewind.transports import TransportError, pt_bridge
 from ciscopktrewind.transports.bridge_host import BridgeHost
 from ciscopktrewind.transports.guard import MisdeliveredReply, guarded
 from ciscopktrewind.transports.pt_bridge import NoReply
-from test_a_support import (OTHER_TOKEN, TOKEN, NodeExtension, StubPT, echo_js, envelope_reply, free_port,
+from test_a_support import (NODE_START_S, OTHER_TOKEN, TOKEN, NodeExtension, StubPT, echo_js, envelope_reply, free_port,
                             isolate_token, needs_node, wait_until)
 
 
@@ -113,9 +113,9 @@ def test_connect_gives_up_and_stops_its_bridge_when_pt_never_polls(port):
 
 @needs_node
 def test_end_to_end_with_the_node_extension_and_guarded_ops(port, tmp_path):
-    ext = NodeExtension(tmp_path, port, seconds=60)       # keeps polling through a slow CI runner
+    ext = NodeExtension(tmp_path, port, seconds=90)       # keeps polling through a slow CI runner
     try:
-        s = pt_bridge.connect(port=port, wait_for_pt=15, poll=0.05)
+        s = pt_bridge.connect(port=port, wait_for_pt=NODE_START_S, poll=0.05)
         assert s("reportResult('hello \\'world\\'\\n');", 10) == "hello 'world'\n"
         assert s("reportResult({a:1});", 10) == '{"a": 1}'
         assert s("null.x;", 10).startswith("PT_ERROR: ")
