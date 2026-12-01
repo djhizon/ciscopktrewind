@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/brand/logo-256.png" width="128" height="128" alt="ios-rewind logo">
+  <img src="docs/brand/logo-512.png" width="220" height="220" alt="ios-rewind logo">
 </p>
 
-# ios-rewind
+<h1 align="center"><b>ios-rewind</b></h1>
 
-**Undo for Cisco IOS configs.** Automatic snapshots of every config change, and a restore that proves it worked.
+<p align="center"><b>Undo for Cisco IOS configs.</b> Automatic snapshots of every config change, and a restore that proves it worked.</p>
 
 Networking students type commands into routers, and one typo can quietly break a whole lab: a port shut down, an ACL in the wrong direction, an OSPF network gone. IOS has no undo, Packet Tracer doesn't show what changed, and nobody saved the config that worked. ios-rewind watches the device, keeps every state, and takes it back with one command, then reads the device again to check.
 
