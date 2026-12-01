@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 name = "ciscopktrewind"
 # Single source: ciscopktrewind.__version__ (release.yml checks the tag against it).
 dynamic = ["version"]
-description = "Snapshots and verified rollback for Cisco IOS configs, for labs where a typo shouldn't cost an afternoon."
+description = "Undo for Cisco Packet Tracer labs: every change is saved, and you can take back one mistake or rewind the whole lab."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

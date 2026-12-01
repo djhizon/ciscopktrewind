@@ -467,8 +467,10 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                         help="print one JSON object (stable keys; exit code as codes.py)")
-    ap = argparse.ArgumentParser(prog="ciscopktrewind", description="Snapshots and verified rollback for Cisco IOS configs.")
+    from . import __version__
+    ap = argparse.ArgumentParser(prog="ciscopktrewind", description="Undo for Cisco Packet Tracer labs.")
     ap.add_argument("--json", action="store_true", default=False, help=argparse.SUPPRESS)
+    ap.add_argument("--version", "-V", action="version", version=f"ciscopktrewind {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
     def cmd(name, **kw):

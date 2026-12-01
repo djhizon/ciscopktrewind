@@ -4,6 +4,17 @@ All notable changes to ciscopktrewind are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-02
+
+### Added
+
+- `ciscopktrewind --version` (or `-V`) prints the installed version.
+
+### Fixed
+
+- The package summary on PyPI and in `ciscopktrewind --help` now describes what the tool does:
+  undo for Cisco Packet Tracer labs.
+
 ## [0.3.0] - 2026-12-02
 
 The first stable release. Undo for the whole Packet Tracer lab: routers and switches, PCs, servers,

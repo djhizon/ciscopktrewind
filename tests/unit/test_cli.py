@@ -84,3 +84,13 @@ def test_devices_are_separate(tmp_path, capsys):
     snapshot_id(capsys, tmp_path)
     main(["history", "--device", "SW1"])
     assert "no snapshots" in capsys.readouterr().out
+
+
+def test_version_flag_prints_the_installed_version(capsys):
+    from ciscopktrewind import __version__
+    from ciscopktrewind.cli import main
+    for flag in ("--version", "-V"):
+        with pytest.raises(SystemExit) as e:
+            main([flag])
+        assert e.value.code == 0
+        assert capsys.readouterr().out.strip() == f"ciscopktrewind {__version__}"
