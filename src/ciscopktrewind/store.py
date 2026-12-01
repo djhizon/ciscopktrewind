@@ -683,6 +683,9 @@ class SnapshotStore:
                     seen = os.stat(path)
                 except FileNotFoundError:
                     continue
+                except PermissionError:
+                    _delete_pending(deadline, 0.005)
+                    continue
                 age = _now() - seen.st_mtime
                 if age > 5.0 or age < -CLOCK_SKEW:              # old, or stamped in the future: a crash
                     self._break_lock(path, seen, None, stale_after=5.0)
@@ -690,6 +693,8 @@ class SnapshotStore:
                     raise StoreError("the store is busy (another ciscopktrewind is updating it)") from None
                 else:
                     time.sleep(0.005)
+            except PermissionError:
+                _delete_pending(deadline, 0.005)        # Windows: the last holder's lock is still being deleted
         try:
             yield
         finally:
@@ -792,15 +797,26 @@ class SnapshotStore:
 
     def _acquire(self, path: Path, holder: dict) -> None:
         body = json.dumps(holder, sort_keys=True).encode("utf-8")
-        for _ in range(50):
+        deadline = time.monotonic() + 5.0               # for Windows "delete pending" retries only
+        tries = 0
+        while tries < 50:
+            tries += 1
             self._refuse_symlinks(path)
             try:
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _BINARY, 0o600)
+            except PermissionError:
+                _delete_pending(deadline, 0.02)         # Windows: the last holder's lock is still being deleted
+                tries -= 1                              # (bounded by the deadline instead)
+                continue
             except FileExistsError:
                 try:
                     seen = os.stat(path)
                 except FileNotFoundError:
                     continue                            # gone in between: try again
+                except PermissionError:
+                    _delete_pending(deadline, 0.02)
+                    tries -= 1
+                    continue
                 info = _read_lock(path)
                 if info is None:
                     if _now() - seen.st_mtime < 2.0:
@@ -831,6 +847,11 @@ class SnapshotStore:
         breaker = path.with_name(path.name + ".break")
         try:
             fd = os.open(breaker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _BINARY, 0o600)
+        except PermissionError:
+            if _POSIX:
+                raise
+            time.sleep(0.02)                            # Windows: another breaker's file is being deleted
+            return
         except FileExistsError:
             age = _age(breaker)
             if age is not None and age > 30:            # a breaker that crashed
@@ -844,6 +865,10 @@ class SnapshotStore:
                 st = os.stat(path)
             except FileNotFoundError:
                 return
+            except PermissionError:
+                if _POSIX:
+                    raise
+                return                                  # Windows: being deleted by someone else
             if (st.st_ino, st.st_mtime_ns, st.st_size) != (seen.st_ino, seen.st_mtime_ns, seen.st_size):
                 return                                  # replaced or refreshed since we looked
             if stale_after is not None:                 # the pointer mutex: judged by age alone
@@ -1150,9 +1175,14 @@ def _lock_stale(path: Path, info: dict) -> bool:
     if local and info["pid"] == os.getpid() and info.get("token") not in _HELD_TOKENS:
         return True                             # our pid, not our lock: a dead process's pid, reused by us
     alive = _pid_alive(info["pid"]) if local else None
+    reused = None
+    if alive is True and not _POSIX:            # Windows reuses pids quickly: is it still the holder?
+        reused = _windows_pid_reused(info["pid"], info.get("started"))
+        if reused:
+            return True
     if info["kind"] == "watch":
-        if alive is True and not _POSIX:        # Windows reuses pids (and "access denied" reads as alive)
-            return age > WATCH_REUSED_PID_STALE # so a long-silent heartbeat outweighs a live pid
+        if alive is True and not _POSIX and reused is None:   # Windows, can't tell ("access denied" reads as alive):
+            return age > WATCH_REUSED_PID_STALE # a long-silent heartbeat outweighs a live pid
         return alive is False or (alive is None and age > HEARTBEAT_STALE)
     if alive is True:
         return age > OP_LOCAL_STALE             # a live local holder: a clock jump mustn't steal it
@@ -1195,6 +1225,50 @@ def _windows_pid_alive(pid: int) -> bool | None:
             kernel32.CloseHandle(handle)
     except Exception:                           # noqa: BLE001 - no ctypes/kernel32: heartbeat only
         return None
+
+
+def _windows_pid_reused(pid: int, started) -> bool | None:
+    """Windows: True when the live process `pid` was created after the lock's `started`
+    time (so it is not the holder: the pid was reused), False when it is the holder,
+    None when that can't be told."""
+    since = _parse_iso(started)
+    born = _windows_process_born(pid)
+    if since is None or born is None:
+        return None
+    return born > since + 2.0                   # `started` is cut to the second; allow a little slack
+
+
+def _windows_process_born(pid: int) -> float | None:
+    """Creation time of process `pid` (Unix seconds) from GetProcessTimes, or None."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)   # type: ignore[attr-defined]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.OpenProcess(0x1000, False, pid)           # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            times = [wintypes.FILETIME() for _ in range(4)]         # creation, exit, kernel, user
+            if not kernel32.GetProcessTimes(wintypes.HANDLE(handle), *(ctypes.byref(t) for t in times)):
+                return None
+            ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime   # 100 ns since 1601
+            return ticks / 1e7 - 11644473600.0 if ticks else None
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:                           # noqa: BLE001 - no ctypes/kernel32: can't tell
+        return None
+
+
+def _delete_pending(deadline: float, pause: float) -> None:
+    """After a PermissionError from creating (O_EXCL) or stat-ing a lock file. On Windows
+    that is a file whose deletion is still pending (another process removed it while
+    something still had it open): wait and try again, up to `deadline`. Elsewhere, or
+    once the deadline passes, it is a real permission problem: re-raise it."""
+    if _POSIX or time.monotonic() > deadline:
+        raise                                   # noqa: PLE0704 - called from an except block
+    time.sleep(pause)
 
 
 def _host() -> str:

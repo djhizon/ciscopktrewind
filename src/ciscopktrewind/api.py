@@ -2145,15 +2145,60 @@ def _rewound_copies(store: SnapshotStore, lab_id: str) -> list[Path]:
 
 
 def _process_command(pid: int) -> str | None:
-    """The command line of process `pid` (POSIX `ps`), or None when it can't be told."""
-    if sys.platform == "win32" or not isinstance(pid, int) or pid <= 0:
+    """The command line of process `pid` (POSIX `ps`; Windows: the process's own command line),
+    or None when it can't be told."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
+    if sys.platform == "win32":
+        return _windows_command_line(pid)
     import subprocess
     try:
         r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() or None
+
+
+def _windows_command_line(pid: int) -> str | None:
+    """Windows has no `ps`: ask the kernel for the command line (NtQueryInformationProcess,
+    ProcessCommandLineInformation, Windows 8.1+; needs only PROCESS_QUERY_LIMITED_INFORMATION).
+    None when it can't be read (no such process, access denied, an exited process)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)   # type: ignore[attr-defined]
+        ntdll = ctypes.WinDLL("ntdll")                              # type: ignore[attr-defined]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        query = ntdll.NtQueryInformationProcess
+        query.restype = ctypes.c_long                               # NTSTATUS: < 0 is an error
+        query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG,
+                          ctypes.POINTER(wintypes.ULONG)]
+
+        class _UnicodeString(ctypes.Structure):
+            _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT),
+                        ("Buffer", ctypes.c_void_p)]
+
+        handle = kernel32.OpenProcess(0x1000, False, pid)           # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            size = wintypes.ULONG(0)
+            query(handle, 60, None, 0, ctypes.byref(size))          # 60: ProcessCommandLineInformation
+            if size.value < ctypes.sizeof(_UnicodeString):
+                return None
+            buf = ctypes.create_string_buffer(size.value)
+            if query(handle, 60, buf, size.value, ctypes.byref(size)) < 0:
+                return None
+            us = _UnicodeString.from_buffer(buf)
+            if not us.Buffer or not us.Length:
+                return None
+            return ctypes.wstring_at(us.Buffer, us.Length // 2).strip() or None
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:                           # noqa: BLE001 - no ctypes/ntdll: can't tell
+        return None
 
 
 def _watcher_identity(store: SnapshotStore, lab_id: str, pid) -> bool | None:
@@ -2164,18 +2209,15 @@ def _watcher_identity(store: SnapshotStore, lab_id: str, pid) -> bool | None:
         # `python -m ciscopktrewind start ...` or the `ciscopktrewind start ...` script. A folder
         # that merely contains the name (a virtualenv) must not count.
         # Top-level options (`ciscopktrewind --json start`) may sit before the subcommand.
-        return bool(re.search(r"(-m\s+ciscopktrewind(\.daemon)?|ciscopktrewind(\.exe)?)(\s+-\S+)*\s+start\b",
+        # On Windows a script launcher's path is quoted: "C:\...\Scripts\ciscopktrewind.exe" start.
+        return bool(re.search(r"(-m\s+ciscopktrewind(\.daemon)?|ciscopktrewind(\.exe)?\"?)(\s+-\S+)*\s+start\b",
                               cmd, re.I))
-    # ps can't tell. A stale heartbeat alone proves nothing (the laptop may just have woken from
-    # sleep), so only a pid that no longer exists marks the lock as a leftover (POSIX only:
-    # on Windows os.kill would terminate the process).
-    if sys.platform != "win32" and isinstance(pid, int) and pid > 0:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except OSError:
-            return None
+    # The command line can't be read. A stale heartbeat alone proves nothing (the laptop may just
+    # have woken from sleep), so only a pid that no longer exists marks the lock as a leftover.
+    # store._pid_alive never uses os.kill on Windows (there it would terminate the process).
+    from .store import _pid_alive
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and _pid_alive(pid) is False:
+        return False
     return None
 
 

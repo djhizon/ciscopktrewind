@@ -161,7 +161,7 @@ def _version_key(i: PTInstall):
 
 def _mac_app(app: Path, top_name: str = "") -> PTInstall:
     version = _version(top_name) if _version(top_name) != "unknown" else _version(app.name)
-    return PTInstall(version, app / "Contents" / "extensions", app, "/AppTranslocation/" in str(app))
+    return PTInstall(version, app / "Contents" / "extensions", app, "AppTranslocation" in app.parts)
 
 
 def _is_dir(p: Path) -> bool:

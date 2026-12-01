@@ -286,6 +286,11 @@ class BridgeSender:
     def _rehost(self) -> None:
         """The bridge we used is gone: join one that appeared, or host our own."""
         with self._lock:
+            if getattr(self.hosted, "serving", False):
+                # Our own bridge is still up: the refusal was transient (e.g. a full accept
+                # backlog). Stopping it would drop its queue and the replies it holds; the
+                # caller just queues once more.
+                return
             if self._host_factory is None:
                 if _ping(self._base, self._token) == "ours":
                     return

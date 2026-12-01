@@ -186,7 +186,8 @@ def run_node(js: str, spec: dict, tmp_dir: str) -> tuple:
         f.write(js)
     with open(rp, "w", encoding="utf-8") as f:
         f.write(MOCK + RUNNER)
-    r = subprocess.run([NODE, rp, sp, cp], capture_output=True, text=True, timeout=30)
+    # node writes UTF-8; without encoding= Windows would decode it with the locale code page (cp1252).
+    r = subprocess.run([NODE, rp, sp, cp], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
     res = json.loads(r.stdout)
     assert not res["state"].get("crashed"), "Packet Tracer would have crashed: " + res["state"]["crashed"]
@@ -197,7 +198,8 @@ def node_syntax_ok(js: str, tmp_dir: str) -> tuple[bool, str]:
     p = os.path.join(tmp_dir, "syntax.js")
     with open(p, "w", encoding="utf-8") as f:
         f.write("function __wrap(ipc, reportResult) {\n" + js + "\n}\n")
-    r = subprocess.run([NODE, "--check", p], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([NODE, "--check", p], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=30)
     return r.returncode == 0, r.stderr
 
 

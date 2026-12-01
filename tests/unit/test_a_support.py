@@ -87,14 +87,14 @@ class StubPT(threading.Thread):
         self.seen: list[str] = []            # payloads "run", in order
         self.batches: list[int] = []         # requests per batch
         self.statuses: list[int] = []
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self.reverse = False
         self.hold = threading.Event()        # set: don't poll (lets requests pile into one batch)
         self.holding = False
 
     def run(self):
         t = urllib.parse.quote(self.token, safe="")
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             if self.hold.is_set():
                 self.holding = True
                 time.sleep(0.02)
@@ -134,7 +134,7 @@ class StubPT(threading.Thread):
             pass
 
     def stop(self):
-        self._stop.set()
+        self._halt.set()
         self.join(timeout=10)
 
 
@@ -190,7 +190,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async function main() {
   const end = Date.now() + Number(seconds) * 1000;
   while (Date.now() < end) {
-    if (holdfile && fs.existsSync(holdfile)) { fs.writeFileSync(holdfile + ".ack", "1"); await sleep(20); continue; }
+    // try: on Windows the test may delete the .ack while we rewrite it (delete-pending: EPERM),
+    // which must not kill the fake extension.
+    if (holdfile && fs.existsSync(holdfile)) { try { fs.writeFileSync(holdfile + ".ack", "1"); } catch (e) {} await sleep(20); continue; }
     try {
       const r = await fetch(base + "/next?t=" + encodeURIComponent(token));
       const t = await r.text();
@@ -210,7 +212,8 @@ class NodeExtension:
         self.holdfile = tmp_path / "hold"
         self.proc = subprocess.Popen([NODE, str(script), f"http://127.0.0.1:{port}", token, str(seconds), mode,
                                       str(self.holdfile)],
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                     encoding="utf-8", errors="replace")   # node writes UTF-8; Windows' locale is cp1252
 
     def hold(self):
         """Stop polling (after the poll in flight), so the next requests share one batch."""
@@ -230,7 +233,10 @@ class NodeExtension:
 
 
 def run_node(script: str, timeout=30) -> str:
-    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=timeout)
+    # Through stdin, not `node -e`: a big script passed as one argument hits Linux's 128 KB
+    # per-argument limit and Windows' 32 KB command line.
+    out = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, encoding="utf-8",
+                         timeout=timeout)
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 

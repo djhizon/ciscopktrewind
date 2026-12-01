@@ -227,6 +227,8 @@ def test_not_a_terminal_hint_with_yes_points_at_the_plan(monkeypatch, capsys):
     "python -m ciscopktrewind --json start --background",
     "/venv/bin/ciscopktrewind --json start",
     "python -m ciscopktrewind --json --json start",
+    '"C:\\venv\\Scripts\\python.exe" -m ciscopktrewind.daemon start --interval 1 --log-file "C:\\w.log"',
+    '"C:\\venv\\Scripts\\python.exe" "C:\\venv\\Scripts\\ciscopktrewind.exe" start',
 ])
 def test_watcher_identity_accepts_top_level_options_before_start(store, monkeypatch, cmd):
     monkeypatch.setattr(api, "_process_command", lambda pid: cmd)
@@ -246,6 +248,30 @@ def test_a_dead_pid_with_no_ps_is_a_leftover(store, monkeypatch):
     p.wait()
     monkeypatch.setattr(api, "_process_command", lambda pid: None)
     assert api._watcher_identity(store, "0123456789abcdef", p.pid) is False
+
+
+def test_a_reused_pid_of_another_program_is_not_a_watcher(store):
+    """Real command-line lookup (ps on POSIX, NtQueryInformationProcess on Windows)."""
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        cmd = None
+        for _ in range(50):                             # Windows: the child may not be readable at once
+            cmd = api._process_command(p.pid)
+            if cmd:
+                break
+            time.sleep(0.05)
+        assert cmd and "time.sleep(60)" in cmd
+        assert api._watcher_identity(store, "0123456789abcdef", p.pid) is False
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_windows_reads_the_command_line_without_ps(monkeypatch):
+    monkeypatch.setattr(api.sys, "platform", "win32")
+    monkeypatch.setattr(api, "_windows_command_line", lambda pid: f"python -m ciscopktrewind.daemon start {pid}")
+    assert api._process_command(4242) == "python -m ciscopktrewind.daemon start 4242"
+    assert api._process_command(0) is None and api._process_command(True) is None
 
 
 def test_cli_read_only_commands_use_the_quick_probe_not_the_default_connect(store, tmp_path, monkeypatch):

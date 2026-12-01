@@ -145,5 +145,6 @@ def test_sealed_requests_keep_their_own_reportresult_in_one_script():
     for rid in ("A", "B"):
         script += seal("function reportResult(d){post('%s',d)}" % rid, "reportResult('%s-reply');" % rid) + "\n"
     script += "console.log(sent.join(','));"
-    out = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30).stdout.strip()
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8",
+                         timeout=30).stdout.strip()
     assert out == "A=A-reply,B=B-reply"

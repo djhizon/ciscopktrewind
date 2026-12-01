@@ -106,6 +106,64 @@ def test_pointer_mutex_stale_lock_never_lets_two_in(store, monkeypatch):
     assert state["max"] == 1 and state["n"] == 160
 
 
+def _delete_pending_on_open(monkeypatch, name, times):
+    """Windows: O_EXCL on a name whose old file is still being deleted (someone had it open)
+    fails with PermissionError (EACCES), not FileExistsError. Simulate it `times` times."""
+    real = os.open
+    left = {"n": times}
+
+    def fake(path, flags, *a, **k):
+        if os.path.basename(path) == name and flags & os.O_EXCL and left["n"]:
+            left["n"] -= 1
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, flags, *a, **k)
+
+    monkeypatch.setattr(store_mod.os, "open", fake)
+    return left
+
+
+def test_pointer_mutex_waits_out_a_windows_delete_pending_lock(store, monkeypatch):
+    monkeypatch.setattr(store_mod, "_POSIX", False)
+    left = _delete_pending_on_open(monkeypatch, store_mod.POINTER_LOCK, 3)
+    with store._pointer_mutex():
+        pass
+    assert left["n"] == 0
+
+
+def test_lab_lock_waits_out_a_windows_delete_pending_lock_and_breaker(store, monkeypatch):
+    monkeypatch.setattr(store_mod, "_POSIX", False)
+    left = _delete_pending_on_open(monkeypatch, "op.lock", 3)
+    with store.lock(LAB, "op"):
+        pass
+    assert left["n"] == 0
+    # a stale lock whose breaker file is being deleted by another process: retried, then broken
+    d = store.lab_dir(LAB) / "locks"
+    (d / "op.lock").write_text(json.dumps({"pid": 4242, "started": "2026-12-01T10:00:00Z", "kind": "op",
+                                           "host": "other-host", "token": "t"}))
+    old = time.time() - 60
+    os.utime(d / "op.lock", (old, old))
+    left = _delete_pending_on_open(monkeypatch, "op.lock.break", 2)
+    with store.lock(LAB, "op") as h:
+        assert h.holder["pid"] == os.getpid()
+    assert left["n"] == 0
+
+
+@pytest.mark.parametrize("posix", [True, False])
+def test_a_real_permission_error_on_a_lock_is_not_swallowed(store, monkeypatch, posix):
+    monkeypatch.setattr(store_mod, "_POSIX", posix)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(store_mod.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(store_mod.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + 1.0))
+    _delete_pending_on_open(monkeypatch, store_mod.POINTER_LOCK, 10 ** 6)
+    with pytest.raises(PermissionError):
+        with store._pointer_mutex():
+            pass
+    _delete_pending_on_open(monkeypatch, "op.lock", 10 ** 6)
+    with pytest.raises(PermissionError):
+        with store.lock(LAB, "op"):
+            pass
+
+
 def test_pointer_mutex_release_keeps_someone_elses_lock(store):
     lock = store.root / store_mod.POINTER_LOCK
     with store._pointer_mutex():

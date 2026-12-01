@@ -82,8 +82,9 @@ def test_linux_roots(tmp_path):
     (tmp_path / "pt").mkdir()
     found = find_packet_tracer("linux", [tmp_path / "pt", tmp_path / "packettracer"])
     assert [f.extensions_dir for f in found] == [tmp_path / "pt" / "extensions"]
-    assert {str(p) for p in pt_setup.default_roots("linux")} >= {"/opt/pt", "/opt/packettracer"}
-    assert any(str(p).endswith("/pt") and "opt" not in str(p) for p in pt_setup.default_roots("linux"))
+    roots = [p.as_posix() for p in pt_setup.default_roots("linux")]      # on Windows str() gives \opt\pt
+    assert set(roots) >= {"/opt/pt", "/opt/packettracer"}
+    assert any(r.endswith("/pt") and "opt" not in r for r in roots)
 
 
 class Proc:
@@ -299,14 +300,28 @@ def test_repair_with_other_build_in_unwritable_folder_takes_the_manual_path(tmp_
     import os, stat
     p = pt(tmp_path, "9.0", ext=b"other")
     d = p.extensions_dir / "MCPControlCenter"
-    os.chmod(d, stat.S_IRUSR | stat.S_IXUSR)
+    if os.name == "nt":
+        # chmod only sets the read-only attribute on Windows, which doesn't stop creating files in a
+        # folder; Program Files refuses through its ACL with EACCES, so refuse the same way here
+        real = Path.write_bytes
+
+        def acl(self, data):
+            if self.parent == d:
+                raise PermissionError(errno.EACCES, "Access is denied", str(self))
+            return real(self, data)
+        monkeypatch.setattr(Path, "write_bytes", acl)
+        plat, err = "win32", errno.EACCES
+    else:
+        os.chmod(d, stat.S_IRUSR | stat.S_IXUSR)
+        plat, err = "darwin", errno.EPERM
     try:
         def blocked(t, data):
-            raise OSError(errno.EPERM, "Operation not permitted")
-        code, text, _ = go([p], assume_yes=True, repair=True, write=blocked, platform="darwin",
+            raise OSError(err, "Operation not permitted")
+        code, text, _ = go([p], assume_yes=True, repair=True, write=blocked, platform=plat,
                            connect=lambda: (_ for _ in ()).throw(RuntimeError("no")), downloads=tmp_path / "dl")
     finally:
-        os.chmod(d, 0o755)
+        if os.name != "nt":
+            os.chmod(d, 0o755)
     assert code == 1
     assert "Configure PT Script Modules" in text and "needs admin rights" in text
     assert (tmp_path / "dl" / "MCPControlCenter.pts").read_bytes() == GOOD

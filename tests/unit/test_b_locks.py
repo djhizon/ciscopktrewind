@@ -41,10 +41,13 @@ def other_pid():
         p.wait()
 
 
-def plant(store, kind, pid, age=0.0, host=None):
+def plant(store, kind, pid, age=0.0, host=None, started=None):
+    """A lock file as `pid` would have written it. `started` defaults to now: a real holder
+    takes its lock after it was created (Windows checks that, to tell a reused pid)."""
     store._private_dir(store._lab_write_dir(LAB) / "locks")
     path = lock_path(store, kind)
-    path.write_text(json.dumps({"pid": pid, "started": "2026-12-01T10:00:00Z", "kind": kind,
+    started = store_mod._iso(time.time()) if started is None else started
+    path.write_text(json.dumps({"pid": pid, "started": started, "kind": kind,
                                 "host": store_mod._host() if host is None else host, "token": "t"}),
                     encoding="utf-8")
     if age:
@@ -88,11 +91,12 @@ def test_lock_is_released_on_error(store):
 
 
 def test_busy_message_is_plain(store, other_pid):
-    plant(store, "watch", other_pid)
+    started = store_mod._iso(time.time())
+    plant(store, "watch", other_pid, started=started)
     with pytest.raises(BusyError) as e:
         with store.lock(LAB, "watch"):
             pass
-    assert "watching this lab" in str(e.value) and "since 2026-12-01T10:00:00Z" in str(e.value)
+    assert "watching this lab" in str(e.value) and f"since {started}" in str(e.value)
     assert isinstance(e.value, StoreError)
 
 
@@ -108,6 +112,47 @@ def test_watch_lock_of_a_live_process_stays_even_without_heartbeat(store, other_
     with pytest.raises(BusyError):
         with store.lock(LAB, "watch"):
             pass
+
+
+def test_watch_lock_of_a_reused_pid_is_taken_over_on_windows(store, other_pid):
+    """Windows: a live pid created after the lock was taken is not the holder (pid reused),
+    however fresh the heartbeat. On POSIX a live pid keeps its lock (os.kill(pid, 0) probe)."""
+    plant(store, "watch", other_pid, started=store_mod._iso(time.time() - 3600))
+    if sys.platform == "win32":
+        with store.lock(LAB, "watch") as h:
+            assert h.holder["pid"] == os.getpid()
+    else:
+        with pytest.raises(BusyError):
+            with store.lock(LAB, "watch"):
+                pass
+
+
+@pytest.mark.parametrize("kind", ["watch", "op"])
+def test_windows_staleness_uses_the_holders_creation_time(store, monkeypatch, kind):
+    """The Windows branch of _lock_stale, on any OS: creation time decides, not the heartbeat."""
+    monkeypatch.setattr(store_mod, "_POSIX", False)
+    monkeypatch.setattr(store_mod, "_pid_alive", lambda pid: True)
+    started = time.time() - 600
+    path = plant(store, kind, 4242, age=3600, started=store_mod._iso(started))
+    info = store_mod._read_lock(path)
+    monkeypatch.setattr(store_mod, "_windows_process_born", lambda pid: started - 5)   # the holder
+    assert store_mod._lock_stale(path, info) is (kind == "op")      # op: 3600 s silent > OP_LOCAL_STALE
+    os.utime(path, None)                                             # fresh heartbeat
+    assert store_mod._lock_stale(path, info) is False
+    monkeypatch.setattr(store_mod, "_windows_process_born", lambda pid: started + 60)  # a newer process
+    assert store_mod._lock_stale(path, info) is True
+    monkeypatch.setattr(store_mod, "_windows_process_born", lambda pid: None)          # can't tell
+    assert store_mod._lock_stale(path, info) is False
+
+
+def test_windows_process_creation_time(other_pid):
+    born = store_mod._windows_process_born(other_pid)
+    if sys.platform == "win32":
+        assert born is not None and abs(born - time.time()) < 120
+        assert store_mod._windows_pid_reused(other_pid, store_mod._iso(time.time())) is False
+        assert store_mod._windows_pid_reused(other_pid, store_mod._iso(time.time() - 3600)) is True
+    else:
+        assert born is None                                    # no kernel32: "can't tell", never a crash
 
 
 def test_watch_lock_from_another_host_uses_the_heartbeat(store):

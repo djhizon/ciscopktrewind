@@ -7,7 +7,10 @@ redo and rewind act on have the real shapes."""
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -524,19 +527,43 @@ def test_rewind_refuses_an_activity_and_another_labs_point(store, lab):
                           lab.read_lab(), lab.active) is None
 
 
-def test_rewind_copy_falls_back_to_a_private_folder(store, lab, tmp_path):
+def test_rewind_copy_falls_back_to_a_private_folder(store, lab, tmp_path, monkeypatch):
     watch(store, lab, None)
     api.save("good", store=store, lab_factory=factory(lab))
     locked = tmp_path / "onedrive"
     locked.mkdir()
     lab.active = str(locked / "My Lab.pkt")
-    locked.chmod(0o500)
+    if os.name == "nt":
+        # chmod can't make a folder unwritable on Windows; Controlled Folder Access / OneDrive
+        # refuse the create with a PermissionError, so do that
+        real_open = os.open
+
+        def refuse(path, *a, **kw):
+            if Path(path).parent == locked:
+                raise PermissionError(errno.EACCES, "Access is denied", str(path))
+            return real_open(path, *a, **kw)
+        monkeypatch.setattr(os, "open", refuse)
+    else:
+        locked.chmod(0o500)
     try:
         r = api.rewind("good", confirm=True, store=store, lab_factory=factory(lab))
     finally:
-        locked.chmod(0o700)
+        if os.name != "nt":
+            locked.chmod(0o700)
     assert r.code == codes.OK, r.lines
     assert any(ln.startswith("Couldn't write next to your lab") and "so the copy is in" in ln for ln in r.lines)
+    assert Path(r.data["copy"]).parent == store.lab_dir(store.current_lab()["lab_id"]) / "rewound"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the 250-character path check is Windows-only")
+def test_rewind_copy_with_a_too_long_path_falls_back_on_windows(store, lab, tmp_path):
+    watch(store, lab, None)
+    api.save("good", store=store, lab_factory=factory(lab))
+    deep = tmp_path / ("d" * 120) / ("e" * 120)                  # the copy's full path is over 250 characters
+    lab.active = str(deep / "My Lab.pkt")
+    r = api.rewind("good", confirm=True, store=store, lab_factory=factory(lab))
+    assert r.code == codes.OK, r.lines
+    assert any(ln.startswith("Couldn't write next to your lab") for ln in r.lines)
     assert Path(r.data["copy"]).parent == store.lab_dir(store.current_lab()["lab_id"]) / "rewound"
 
 

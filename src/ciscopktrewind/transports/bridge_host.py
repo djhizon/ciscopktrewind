@@ -49,6 +49,11 @@ MAX_BATCH_COMMANDS = 200
 CONNECTED_WITHIN_S = 10.0           # a poll this recent counts as "connected"
 UNAUTH_RECENT_S = 30.0
 HANDLER_TIMEOUT_S = 10.0
+# Pending connections the OS holds while the accept loop is busy. socketserver's default is 5:
+# a burst of callers (queue POSTs, /result waits, the extension's /next and its reply POSTs)
+# overflows that, and Windows then answers RST (refused) and Linux drops the handshake (a
+# multi-second stall), so a reply POST from PT could be refused and lost.
+LISTEN_BACKLOG = 128
 
 SERVICE = "pt-mcp-bridge"           # /ping identity; packet-tracer-mcp checks this name
 PROTO = 1
@@ -134,6 +139,10 @@ def _repair_token(path: Path) -> str | None:
         except OSError:
             pass
         return None
+    except PermissionError:
+        # Windows: a lock another process just removed can still be "delete pending"
+        # (someone had it open); that is busy, not an unusable folder. The caller retries.
+        return None if os.name == "nt" else ""
     except OSError:
         return ""
     os.close(fd)
@@ -430,6 +439,11 @@ class BridgeHost:
                                         daemon=True)
         self._thread.start()
 
+    @property
+    def serving(self) -> bool:
+        """Started, not stopped, and its accept loop still running."""
+        return self._server is not None and self._thread is not None and self._thread.is_alive()
+
     def stop(self) -> None:
         server, self._server = self._server, None
         with self._cv:
@@ -447,6 +461,7 @@ PTCommandBridge = BridgeHost
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False          # stop() mustn't wait out a client's 60 s /result wait
+    request_queue_size = LISTEN_BACKLOG
     # POSIX: SO_REUSEADDR lets us re-host right after a bridge exits (its old connections
     # sit in TIME_WAIT) and still refuses a port someone is listening on. Windows: that
     # option would let two bridges share the port, so ask for exclusive use instead.
@@ -471,10 +486,15 @@ def _addr_in_use(exc: OSError) -> bool:
     return getattr(exc, "winerror", None) == 10048 or exc.errno in (errno.EADDRINUSE, 10048)
 
 
+# Windows retries a loopback SYN that was answered with RST before it reports "refused"
+# (about 2 s), so a 1 s probe there times out and calls every free port "listening".
+_PROBE_TIMEOUT_S = 5.0 if os.name == "nt" else 1.0
+
+
 def _listening(port: int) -> bool:
     """Does anything accept connections on 127.0.0.1:port? (Unsure counts as yes.)"""
     try:
-        socket.create_connection(("127.0.0.1", port), timeout=1.0).close()
+        socket.create_connection(("127.0.0.1", port), timeout=_PROBE_TIMEOUT_S).close()
         return True
     except ConnectionRefusedError:
         return False

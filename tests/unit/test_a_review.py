@@ -153,6 +153,40 @@ def test_listening_probe(port):
         s.close()
 
 
+def test_a_burst_of_connections_waits_in_the_backlog_instead_of_being_refused():
+    # Regression (CI: windows + ubuntu, one of 12 concurrent replies lost): the default
+    # backlog of 5 overflowed while the accept loop was busy; Windows refused the extra
+    # connections (a reply POST from PT was lost) and Linux stalled them past the 5 s timeout.
+    # Here nobody accepts at all, so every connection has to wait in the backlog.
+    srv = bridge_host._Server(("127.0.0.1", 0), bridge_host._Handler)      # listening, not serving
+    socks = []
+    try:
+        for _ in range(40):
+            c = socket.socket()
+            socks.append(c)
+            c.settimeout(2.0)
+            c.connect(("127.0.0.1", srv.server_address[1]))
+    finally:
+        for c in socks:
+            c.close()
+        srv.server_close()
+
+
+def test_a_transient_refusal_never_stops_our_own_live_bridge(port):
+    s = pt_bridge.BridgeSender(port, TOKEN, bridge_host.report_result_js, host_factory=BridgeHost)
+    s._rehost()
+    live = s.hosted
+    try:
+        assert live is not None and live.serving
+        live.queue("kept")
+        s._rehost()                                    # what send() does after a refused POST
+        assert s.hosted is live and live.serving and s.rehosts == 1
+        assert live.drain_commands() == ["kept"]       # its queue survived
+    finally:
+        s.close()
+    assert not live.serving
+
+
 # ---------------------------------------------------- 3. racing to host
 
 class RaceLoser:

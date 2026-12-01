@@ -113,7 +113,7 @@ def test_connect_gives_up_and_stops_its_bridge_when_pt_never_polls(port):
 
 @needs_node
 def test_end_to_end_with_the_node_extension_and_guarded_ops(port, tmp_path):
-    ext = NodeExtension(tmp_path, port)
+    ext = NodeExtension(tmp_path, port, seconds=60)       # keeps polling through a slow CI runner
     try:
         s = pt_bridge.connect(port=port, wait_for_pt=15, poll=0.05)
         assert s("reportResult('hello \\'world\\'\\n');", 10) == "hello 'world'\n"

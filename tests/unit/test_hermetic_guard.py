@@ -234,12 +234,14 @@ def test_guard_blocks_real_start_via_posix_spawn(layer):
     _blocked(state, calls, lambda: os.posix_spawnp("ciscopktrewind", ["ciscopktrewind", "start"], {}))
 
 
-@pytest.mark.skipif(not hasattr(os, "execv"), reason="posix only")
+@pytest.mark.skipif(not hasattr(os, "execv"), reason="no os.exec*")
 def test_guard_blocks_real_start_via_exec_and_spawn(layer):
     state, calls = layer
     _blocked(state, calls, lambda: os.execv("/bin/sh", ["sh", "-c", "ciscopktrewind start"]))
     _blocked(state, calls, lambda: os.spawnv(os.P_NOWAIT, "/bin/sh", ["sh", "-c", "ciscopktrewind start"]))
-    _blocked(state, calls, lambda: os.spawnlp(os.P_NOWAIT, "ciscopktrewind", "ciscopktrewind", "start"))
+    _blocked(state, calls, lambda: os.spawnl(os.P_NOWAIT, sys.executable, "python", "-m", "ciscopktrewind", "start"))
+    if hasattr(os, "spawnlp"):                  # the PATH-searching spawn*p variants are POSIX only
+        _blocked(state, calls, lambda: os.spawnlp(os.P_NOWAIT, "ciscopktrewind", "ciscopktrewind", "start"))
 
 
 def test_guard_allows_unrelated_subprocesses(layer):

@@ -281,7 +281,9 @@ def test_background_start_spawns_detached_and_stop_terminates(lab, capsys, monke
     assert state_alive_before == {"alive": False}
     assert code == 0, out
     p = FakeProc.last
-    assert p.cmd[1:5] == ["-m", "ciscopktrewind", "start", "--interval"] and "--log-file" in p.cmd
+    # Windows runs the stop-file wrapper (daemon._main): it has no SIGTERM to send a console-less child.
+    module = "ciscopktrewind.daemon" if sys.platform == "win32" else "ciscopktrewind"
+    assert p.cmd[1:5] == ["-m", module, "start", "--interval"] and "--log-file" in p.cmd
     assert p.cmd[p.cmd.index("--log-file") + 1].endswith("watch.log")
     if sys.platform != "win32":
         assert p.kw["start_new_session"] is True
@@ -331,6 +333,10 @@ def test_windows_spawn_flags_and_taskkill(tmp_path, monkeypatch):
     assert ok and calls[0] == ["taskkill", "/PID", "4242"]
 
 
+@pytest.mark.skipif(not hasattr(__import__("signal"), "SIGKILL"),
+                    reason="POSIX SIGTERM/SIGKILL escalation; Windows (stop file, taskkill, taskkill /F) is "
+                           "covered by test_windows_spawn_flags_and_taskkill and "
+                           "test_windows_stop_uses_a_stop_file_before_force")
 def test_terminate_forces_a_stuck_process(monkeypatch):
     monkeypatch.setattr(daemon, "_WINDOWS", False)
     sent = []

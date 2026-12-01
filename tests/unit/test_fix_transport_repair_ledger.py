@@ -19,7 +19,7 @@ def test_ledger_in_node_holds_no_output_and_duplicate_replays_status():
     js = guard.guarded("reportResult({found:true,results:[[0,'secret123']]});", "op1", 2**50)
     prog = ("var out=[];function reportResult(x){out.push(x);}" + js + js +
             "console.log(JSON.stringify([out,__crwOpLedger]));")
-    r = subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True)
+    r = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", check=True)
     assert "secret123" not in json.loads(r.stdout)[1].__str__()
     assert json.loads(r.stdout)[0][0]["results"][0][1] == "secret123"
 
