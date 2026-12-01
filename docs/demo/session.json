@@ -1,0 +1,40 @@
+{
+  "recorded": "2026-12-01 18:14 PST",
+  "packet_tracer": "9.0.0",
+  "steps": [
+    {
+      "command": "ios-rewind pt watch R1",
+      "output": "watching R1 every 1s (Ctrl+C to stop)\n18:14:29 R1: starting point saved as 0d335b293196\n18:14:30 R1: 3 change(s), e.g. no access-list 101  -> saved 5fb0605e9e35",
+      "student": [
+        [
+          "R1(config)#",
+          "interface GigabitEthernet0/1"
+        ],
+        [
+          "R1(config-if)#",
+          "shutdown"
+        ],
+        [
+          "R1(config-if)#",
+          "exit"
+        ],
+        [
+          "R1(config)#",
+          "no access-list 101"
+        ],
+        [
+          "R1(config)#",
+          "access-list 101 permit ip any any"
+        ]
+      ]
+    },
+    {
+      "command": "ios-rewind pt history R1",
+      "output": "ID            TAKEN (UTC)           ORIGIN    SOURCE\n0d335b293196  2026-12-01T10:14:29Z  captured  pt watch\n5fb0605e9e35  2026-12-01T10:14:30Z  captured  pt watch"
+    },
+    {
+      "command": "ios-rewind pt restore R1 --to 0d335b29 --yes",
+      "output": "To bring R1 back to 0d335b293196 (2026-12-01T10:14:29Z, pt watch):\n  interface GigabitEthernet0/1: no shutdown\n  no access-list 101\n  access-list 101 deny tcp any any eq telnet\n  access-list 101 permit ip any any\nverified: identical (safety snapshot 5fb0605e9e35)"
+    }
+  ]
+}
