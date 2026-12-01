@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/djhizon/ciscopktrewind/main/docs/brand/logo-512.png" width="220" height="220" alt="ciscopktrewind logo">
+  <img src="docs/brand/logo-512.png" width="220" height="220" alt="ciscopktrewind logo">
 </p>
 
 <h1 align="center"><b>ciscopktrewind</b></h1>
@@ -7,7 +7,7 @@
 <p align="center"><b>Undo for Cisco IOS configs.</b> Automatic snapshots of every config change, and a restore that proves it worked.</p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/djhizon/ciscopktrewind/main/docs/demo/demo.gif" width="800" alt="Demo: a student breaks R1 in its CLI tab; ciscopktrewind names the command, shows the typo, and undoes it">
+  <img src="docs/demo/demo.gif" width="800" alt="Demo: a student breaks R1 in its CLI tab; ciscopktrewind names the command, shows the typo, and undoes it">
 </p>
 
 ## What it does

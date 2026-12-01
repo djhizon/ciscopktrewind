@@ -30,11 +30,14 @@ jobs:
         run: |
           pip install -e ".[dev]"
           python -m pytest
+      - name: Full image links for PyPI (GitHub needs relative ones, or it adds a grey box)
+        run: sed -i 's|src="docs/|src="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/docs/|g' README.md
       - name: Build and check
         run: |
           pip install build twine
           python -m build
           python -m twine check dist/*
+          grep -q 'raw.githubusercontent.com' README.md
       - uses: actions/upload-artifact@v4
         with:
           name: dist
