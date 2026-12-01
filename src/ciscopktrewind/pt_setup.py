@@ -68,6 +68,38 @@ def extension_installed(pt: PTInstall) -> bool:
     return (pt.extensions_dir / EXT_DIR / EXT_FILE).is_file()
 
 
+def extension_state(pt: PTInstall) -> str:
+    """"pinned" (the build we test with), "other" or "missing"."""
+    path = pt.extensions_dir / EXT_DIR / EXT_FILE
+    try:
+        return "pinned" if sha256(path.read_bytes()) == EXTENSION["sha256"] else "other"
+    except OSError:
+        return "missing"
+
+
+def bridge_version() -> str | None:
+    """The installed packet-tracer-mcp version, or None if the [pt] extra isn't installed."""
+    from importlib import metadata
+    try:
+        return metadata.version("packet-tracer-mcp")
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def findings(installs: list[PTInstall] | None = None, python: tuple[int, int] | None = None,
+             bridge: str | None | bool = False) -> list:
+    """Every version check, for `status` and `setup`."""
+    from . import compat
+    installs = find_packet_tracer() if installs is None else installs
+    pt = installs[0] if installs else None
+    out = [compat.check_python(python or sys.version_info[:2]),
+           compat.check_packet_tracer(pt.version if pt else None)]
+    if pt:
+        out.append(compat.check_extension(extension_state(pt), EXTENSION["version"]))
+    out.append(compat.check_bridge(bridge_version() if bridge is False else bridge))
+    return out
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -94,6 +126,8 @@ def setup(
     downloads: Path | None = None,
     connect: Callable[[], list[str]] | None = None,
     assume_yes: bool = False,
+    repair: bool = False,
+    check: Callable[[list[PTInstall]], list] | None = None,
 ) -> int:
     installs = find()
     if not installs:
@@ -101,11 +135,27 @@ def setup(
         out("Get it free from https://www.netacad.com/resources/lab-downloads, then run setup again.")
         return 1
     pt = installs[0]
-    out(f"Found Packet Tracer {pt.version}.")
+    out(f"Found Packet Tracer {pt.version}" + (f" (also found: {', '.join(i.version for i in installs[1:])};"
+                                               " using the newest)" if len(installs) > 1 else "") + ".")
+    if check is not None:
+        from . import compat
+        problems = [f for f in check(installs) if f.verdict != "tested" and f.part != "PT extension"]
+        if problems:
+            out("Version check:")
+            for line in compat.report(problems):
+                out(line)
 
-    if extension_installed(pt):
-        out("The MCP Control Center extension is installed.")
-    else:
+    state = "missing" if repair else extension_state(pt)
+    if state == "pinned":
+        out(f"The MCP Control Center extension is installed (the tested build, {EXTENSION['version']}).")
+    elif state == "other" and not (assume_yes or ask(
+            "The MCP Control Center extension in Packet Tracer isn't the build ciscopktrewind is tested with "
+            f"({EXTENSION['version']}). If you installed a newer one on purpose for another tool, answer no.\n"
+            "Replace it with the tested build?")):
+        out("Kept yours. If ciscopktrewind can't connect, run: ciscopktrewind setup --repair")
+    elif state == "other":
+        state = "missing"
+    if state == "missing":
         out("ciscopktrewind talks to Packet Tracer through the MCP Control Center extension,")
         out(f"by {EXTENSION['author']}. Version {EXTENSION['version']}, checked against a known fingerprint.")
         if not (assume_yes or ask("Download and install it now?")):

@@ -22,7 +22,8 @@ from collections.abc import Callable
 
 from . import TransportError
 
-INSTALL_HINT = "live Packet Tracer commands need the optional extra: pip install 'ciscopktrewind[pt]'"
+INSTALL_HINT = ("live Packet Tracer commands need the [pt] extra: "
+                'pipx install --force "ciscopktrewind[pt] @ git+https://github.com/djhizon/ciscopktrewind"')
 
 
 def _load():

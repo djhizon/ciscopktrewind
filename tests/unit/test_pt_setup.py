@@ -17,11 +17,12 @@ def pinned(monkeypatch):
     monkeypatch.setitem(EXTENSION, "sha256", pt_setup.sha256(GOOD))
 
 
-def run(tmp_path, *, installed=False, answer=True, data=GOOD, writable=True, devices=("R1", "SW1"), fail_connect=None):
+def run(tmp_path, *, installed=False, answer=True, data=GOOD, writable=True, devices=("R1", "SW1"), fail_connect=None,
+        repair=False, check=None):
     ext = tmp_path / "PT" / "extensions"
     if installed:
         (ext / "MCPControlCenter").mkdir(parents=True)
-        (ext / "MCPControlCenter" / "MCPControlCenter.pts").write_bytes(GOOD)
+        (ext / "MCPControlCenter" / "MCPControlCenter.pts").write_bytes(GOOD if installed is True else installed)
     if not writable:
         ext.parent.mkdir(parents=True, exist_ok=True)
         ext.write_text("not a folder: writing into it fails")
@@ -34,7 +35,7 @@ def run(tmp_path, *, installed=False, answer=True, data=GOOD, writable=True, dev
 
     code = setup(out=lines.append, ask=lambda q: asked.append(q) or answer,
                  find=lambda: [PTInstall("9.0.0", ext)], fetch=lambda url: data,
-                 downloads=tmp_path / "Downloads", connect=connect)
+                 downloads=tmp_path / "Downloads", connect=connect, repair=repair, check=check)
     return code, "\n".join(lines), asked, ext
 
 
@@ -100,3 +101,37 @@ def test_the_real_pin_is_the_release_we_tested():
     assert REAL_PIN["version"] == "v0.12.0"
     assert REAL_PIN["sha256"] == "d2ef03725f0c7128583a8b2a5f6a5e84c477f1ba125c28123da9a9930981f1d0"
     assert REAL_PIN["url"].endswith("/v0.12.0/MCP-Control-Center.pts")
+
+
+def test_a_different_extension_build_is_replaced_only_after_asking(tmp_path):
+    code, out, asked, ext = run(tmp_path, installed=b"someone else's newer build")
+    assert code == 0 and "isn't the build ciscopktrewind is tested with" in asked[0]
+    assert (ext / "MCPControlCenter" / "MCPControlCenter.pts").read_bytes() == GOOD
+
+
+def test_a_different_build_is_kept_if_the_student_says_no(tmp_path):
+    code, out, asked, ext = run(tmp_path, installed=b"newer on purpose", answer=False)
+    assert "Kept yours" in out and "setup --repair" in out
+    assert (ext / "MCPControlCenter" / "MCPControlCenter.pts").read_bytes() == b"newer on purpose"
+
+
+def test_repair_reinstalls_even_when_present(tmp_path):
+    code, out, asked, ext = run(tmp_path, installed=True, repair=True)
+    assert code == 0 and asked and "Installed into Packet Tracer 9.0.0" in out
+
+
+def test_version_problems_are_shown_with_their_fix(tmp_path):
+    from ciscopktrewind import compat
+    check = lambda installs: [compat.check_python((3, 13)), compat.check_bridge("0.13.1")]
+    code, out, asked, _ = run(tmp_path, installed=True, check=check)
+    assert "Version check:" in out and "packet-tracer-mcp 0.13.1 (won't work)" in out and "pipx install --force" in out
+    assert "Python" not in out.split("Version check:")[1].split("Connected")[0]
+
+
+def test_findings_reads_the_installed_extension(tmp_path):
+    ext = tmp_path / "ext"
+    (ext / "MCPControlCenter").mkdir(parents=True)
+    (ext / "MCPControlCenter" / "MCPControlCenter.pts").write_bytes(GOOD)
+    got = {f.part: f.verdict for f in pt_setup.findings([PTInstall("9.0.0", ext)], (3, 12), "0.12.0")}
+    assert got == {"Python": "tested", "Packet Tracer": "tested", "PT extension": "tested",
+                   "Packet Tracer link": "tested"}

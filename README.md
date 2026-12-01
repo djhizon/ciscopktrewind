@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/logo-512.png" width="220" height="220" alt="ciscopktrewind logo">
+  <img src="https://raw.githubusercontent.com/djhizon/ciscopktrewind/main/docs/brand/logo-512.png" width="220" height="220" alt="ciscopktrewind logo">
 </p>
 
 <h1 align="center"><b>ciscopktrewind</b></h1>
@@ -7,7 +7,7 @@
 <p align="center"><b>Undo for Cisco IOS configs.</b> Automatic snapshots of every config change, and a restore that proves it worked.</p>
 
 <p align="center">
-  <img src="docs/demo/demo.gif" width="800" alt="Demo: ciscopktrewind watches R1, a student breaks it, ciscopktrewind restores it and verifies">
+  <img src="https://raw.githubusercontent.com/djhizon/ciscopktrewind/main/docs/demo/demo.gif" width="800" alt="Demo: a student breaks R1 in its CLI tab; ciscopktrewind names the command, shows the typo, and undoes it">
 </p>
 
 ## What it does
@@ -84,7 +84,19 @@ ciscopktrewind plan now.txt --to 3f9a1c --device R1    # commands to paste back
 
 ## Proven
 
-82 out of 82 restores verified on real Packet Tracer, with up to three mistakes at once, and 11 out of 11 checks on the full watch, undo and rewind flow. Windows support is built but not yet proven. Limits and details: [docs/how-it-works.md](docs/how-it-works.md).
+82 out of 82 restores verified on real Packet Tracer, with up to three mistakes at once; 11 out of 11 checks on the full watch, undo and rewind flow; 11 out of 11 on the CLI log (102 typed commands, none lost, the secret never stored). Limits and details: [docs/how-it-works.md](docs/how-it-works.md).
+
+## Tested with
+
+| | Tested | Should work | Won't work |
+|---|---|---|---|
+| Python | 3.11, 3.12, 3.13 | newer | 3.10 or older |
+| Packet Tracer | 9.0.0 (macOS) | 8.2 and newer | before 8.2 |
+| MCP Control Center extension | v0.12.0 (installed by `setup`) | | any other build: `ciscopktrewind setup --repair` |
+| packet-tracer-mcp | 0.12.x (installed with ciscopktrewind) | | other versions |
+| Windows | built and unit-tested | needs a real Packet Tracer run | |
+
+`ciscopktrewind status` checks your computer against this table and prints the fix for anything that's off. A weekly check installs everything fresh on the newest versions, so breakage shows up here first: [![fresh install](https://github.com/djhizon/ciscopktrewind/actions/workflows/fresh-install.yml/badge.svg)](https://github.com/djhizon/ciscopktrewind/actions/workflows/fresh-install.yml)
 
 ## Thanks
 

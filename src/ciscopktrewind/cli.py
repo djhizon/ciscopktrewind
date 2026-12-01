@@ -8,7 +8,7 @@ exact commands that take the device back to it:
     ciscopktrewind diff now.txt --to 3f9a1c --device R1
     ciscopktrewind plan now.txt --to 3f9a1c --device R1      # paste the output into the CLI
 
-Live Packet Tracer (needs `pip install 'ciscopktrewind[pt]'` and PT's MCP Control Center open):
+Live Packet Tracer (needs the [pt] extra and PT's MCP Control Center open; see README):
 
     ciscopktrewind pt watch R1 SW1           # snapshot automatically whenever a config changes
     ciscopktrewind pt history R1
@@ -135,18 +135,17 @@ def _ask(question: str) -> bool:
 
 def _cmd_setup(a, store: SnapshotStore) -> int:
     from . import pt_setup
-    return pt_setup.setup(ask=_ask, connect=_lab_device_names, assume_yes=a.yes)
+    return pt_setup.setup(ask=_ask, connect=_lab_device_names, assume_yes=a.yes, repair=a.repair,
+                          check=lambda installs: pt_setup.findings(installs))
 
 
 def _cmd_status(a, store: SnapshotStore) -> int:
     from . import pt_setup
-    installs = pt_setup.find_packet_tracer()
-    if installs:
-        pt = installs[0]
-        ext = "installed" if pt_setup.extension_installed(pt) else "missing (run: ciscopktrewind setup)"
-        print(f"Packet Tracer {pt.version}: found. Extension: {ext}.")
-    else:
-        print("Packet Tracer: not found.")
+    from . import compat, __version__
+    found = pt_setup.findings()
+    print(f"ciscopktrewind {__version__}. Versions on this computer:")
+    for line in compat.report(found):
+        print(line)
     try:
         names = _lab_device_names()
         print(f"Connected: yes. Lab devices: {', '.join(names) if names else 'none'}.")
@@ -615,6 +614,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     su = sub.add_parser("setup", help="check Packet Tracer, install the extension, connect")
     su.add_argument("--yes", action="store_true", help="install the extension without asking")
+    su.add_argument("--repair", action="store_true", help="reinstall the tested extension build")
     su.set_defaults(func=_cmd_setup)
     st = sub.add_parser("status", help="is everything connected?")
     st.set_defaults(func=_cmd_status)
