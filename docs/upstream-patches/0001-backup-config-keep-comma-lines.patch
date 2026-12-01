@@ -1,0 +1,100 @@
+diff --git a/src/packet_tracer_mcp/adapters/mcp/tools/project.py b/src/packet_tracer_mcp/adapters/mcp/tools/project.py
+index 7db0746..c292283 100644
+--- a/src/packet_tracer_mcp/adapters/mcp/tools/project.py
++++ b/src/packet_tracer_mcp/adapters/mcp/tools/project.py
+@@ -40,6 +40,27 @@ def workspace_setter_call(flag: str, value: int) -> tuple[str, str]:
+     return method, (f"{on}, {extra}" if extra else on)
+ 
+ 
++def startup_config_lines(show_text: str, comma_text: str) -> list[str]:
++    """Startup-config lines, preferring `show startup-config` over getStartupFile().
++
++    getStartupFile() separates lines with COMMAS, so a line that contains a comma
++    (`description uplink, to core`, banners, snmp-server...) came back as two.
++    `show startup-config` has real newlines. Measured on PT 9.0.0: a "Using N bytes"
++    header, the config, "end"; with nothing saved, "startup-config is not present".
++    The comma text is only the fallback for when the show command gave nothing.
++    """
++    text = (show_text or "").replace("\r", "")
++    if text.strip():
++        if text.lstrip().startswith("startup-config is not present"):
++            return []
++        lines = text.split("\n")
++        if lines and lines[0].startswith("Using ") and lines[0].rstrip().endswith("bytes"):
++            lines = lines[1:]
++        return [ln for ln in lines if ln.strip() != ""]
++    startup = comma_text or ""
++    return [ln for ln in startup.split(",") if ln != ""]
++
++
+ def register(mcp: FastMCP, ctx: BridgeContext) -> None:
+     """Register this module's tools on `mcp`."""
+     _TIMEOUT_MSG = TIMEOUT_MSG
+@@ -85,8 +106,14 @@ def register(mcp: FastMCP, ctx: BridgeContext) -> None:
+             "  else if (typeof __d.getStartupFile !== 'function') {"
+             "    reportResult(JSON.stringify({ found: true, supported: false }));"
+             "  } else {"
++            "    var __show = '';"
++            "    if (typeof __d.enterCommand === 'function') {"
++            "      try { __show = String(__d.enterCommand('show startup-config', 'enable').second || ''); }"
++            "      catch (__x) { __show = ''; }"
++            "    }"
+             "    var __out = { found: true, supported: true,"
+             "      startup: String(__d.getStartupFile() || ''),"
++            "      startup_show: __show,"
+             "      model: (typeof __d.getModel === 'function') ? __d.getModel() : '',"
+             "      hostname: (typeof __d.getHostName === 'function') ? __d.getHostName() : '',"
+             "      serial: (typeof __d.getSerialNumber === 'function') ? __d.getSerialNumber() : '',"
+@@ -122,7 +149,7 @@ def register(mcp: FastMCP, ctx: BridgeContext) -> None:
+             return f"'{device}' has no startup-config (PT's hosts don't have one)."
+ 
+         startup = data.pop("startup", "")
+-        lines = [ln for ln in startup.split(",") if ln != ""]
++        lines = startup_config_lines(data.pop("startup_show", ""), startup)
+         data["startup_config"] = "\n".join(lines)
+         data["startup_lines"] = len(lines)
+         if not lines:
+diff --git a/tests/test_backup_metadata.py b/tests/test_backup_metadata.py
+index 2d58cd9..0775239 100644
+--- a/tests/test_backup_metadata.py
++++ b/tests/test_backup_metadata.py
+@@ -117,3 +117,39 @@ class TestWorkspaceOptions:
+     def test_external_network_access_is_called_out(self):
+         """Sacar tráfico del simulador a la red real merece un aviso."""
+         assert "access to the REAL network enabled" in _src()
++
++
++class TestStartupLinesKeepCommas:
++    """getStartupFile() separa las líneas con COMAS, así que una línea que lleva
++    una coma (description, banner, snmp-server...) se partía en dos. La fuente
++    preferida es `show startup-config`, que trae saltos de línea reales.
++    Medido contra PT 9.0.0 (macOS): cabecera "Using N bytes", config, "end";
++    sin guardar: "startup-config is not present".
++    """
++
++    SHOW = (
++        "Using 1123 bytes\n!\nversion 15.1\n!\nhostname R1\n!\n"
++        "interface GigabitEthernet0/2\n description uplink, to core\n!\nend\n\n\n"
++    )
++
++    def test_comma_line_survives(self):
++        from packet_tracer_mcp.adapters.mcp.tools.project import startup_config_lines
++        lines = startup_config_lines(self.SHOW, "")
++        assert " description uplink, to core" in lines
++        assert " to core" not in lines
++
++    def test_header_is_dropped(self):
++        from packet_tracer_mcp.adapters.mcp.tools.project import startup_config_lines
++        lines = startup_config_lines(self.SHOW, "")
++        assert lines[0] == "!"
++        assert not any(ln.startswith("Using ") for ln in lines)
++        assert lines[-1] == "end"
++
++    def test_not_present_means_no_lines(self):
++        from packet_tracer_mcp.adapters.mcp.tools.project import startup_config_lines
++        assert startup_config_lines("startup-config is not present\n\n", "") == []
++
++    def test_falls_back_to_the_comma_text(self):
++        """Si `show startup-config` no está disponible, se usa getStartupFile()."""
++        from packet_tracer_mcp.adapters.mcp.tools.project import startup_config_lines
++        assert startup_config_lines("", "hostname R1,!,end") == ["hostname R1", "!", "end"]

@@ -1,0 +1,9 @@
+[R1] dry run: planned, 6 step(s), typed nothing
+[R1] restore: verified | exact=True semantic=True | identical
+[R1] typed: ['interface GigabitEthernet0/1', 'no shutdown', 'interface GigabitEthernet0/2', 'no ip access-group 102 in', 'no access-list 101', 'no access-list 102', 'access-list 101 deny tcp any any eq telnet', 'access-list 101 permit ip any any']
+[SW1] dry run: planned, 2 step(s), typed nothing
+[SW1] restore: verified | exact=True semantic=True | identical
+[SW1] typed: ['vlan 20', 'name GUEST', 'interface FastEthernet0/1', 'switchport access vlan 10']
+[SW1] foreign snapshot refused: snapshot is for 2911 NOT-THIS-ONE, device is 2960-24TT CAT1010TNT4-
+
+SUMMARY: R1 PASS | SW1 PASS | wrong-device refusal PASS

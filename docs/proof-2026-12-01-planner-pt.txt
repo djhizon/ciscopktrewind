@@ -1,0 +1,48 @@
+baseline: fresh capture of R1, 106 lines, digest 7b1db615fa27
+
+=== shutdown wrong port: PASS
+  undo: ['interface GigabitEthernet0/1', 'no shutdown']
+
+=== removed OSPF network: PASS
+  undo: ['router ospf 1', 'network 10.0.0.0 0.0.0.3 area 0']
+
+=== wrong wildcard mask: PASS  (equivalent; line order differs)
+  undo: ['router ospf 1', 'network 192.168.1.0 0.0.0.255 area 0']
+
+=== changed interface IP: PASS  (equivalent; line order differs)
+  undo: ['interface GigabitEthernet0/1', 'ip address 10.0.0.1 255.255.255.252']
+
+=== ACL applied wrong direction: PASS  (equivalent; line order differs)
+  undo: ['interface GigabitEthernet0/0', 'no ip access-group 101 out', 'interface GigabitEthernet0/0', 'ip access-group 101 in']
+
+=== removed whole OSPF process: PASS
+  undo: ['router ospf 1', 'router-id 1.1.1.1', 'log-adjacency-changes', 'network 192.168.1.0 0.0.0.255 area 0', 'network 10.0.0.0 0.0.0.3 area 0']
+
+=== added extra static route: PASS
+  undo: ['no ip route 0.0.0.0 0.0.0.0 10.0.0.9']
+
+=== numbered ACL: added deny-all line: PASS
+  undo: ['no access-list 101', 'access-list 101 deny tcp any any eq telnet', 'access-list 101 permit ip any any']
+
+=== numbered ACL: lost first line: PASS
+  undo: ['no access-list 101', 'access-list 101 deny tcp any any eq telnet', 'access-list 101 permit ip any any']
+
+=== deleted ACL still applied: PASS
+  undo: ['access-list 101 deny tcp any any eq telnet', 'access-list 101 permit ip any any']
+
+=== changed vty password: PASS
+  undo: ['line vty 0 4', 'password 7 0822455D0A16']
+
+=== deleted DHCP pool: PASS
+  undo: ['ip dhcp pool LAN1', 'network 192.168.1.0 255.255.255.0', 'default-router 192.168.1.1']
+
+=== changed banner: PASS
+  undo: ['banner motd #Authorized access only, lab R1\nSecond line#']
+
+=== extra ACL applied to a port: PASS
+  undo: ['interface GigabitEthernet0/2', 'no ip access-group 102 in', 'no access-list 102']
+
+=== wrong description on a port: PASS
+  undo: ['interface GigabitEthernet0/0', 'no description']
+
+SUMMARY: pass 15 / fail 0 / void 0 of 15

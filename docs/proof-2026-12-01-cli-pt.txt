@@ -1,0 +1,36 @@
+$ ios-rewind pt snapshot R1   [exit 0]
+saved 0d335b293196 for R1 (2911, serial FTX1524S3Z2-)
+
+student types: [0, 0, 0, 0]
+$ ios-rewind pt watch R1 --interval 1   [exit 0]
+watching R1 every 1s (Ctrl+C to stop)
+17:48:21 R1: starting point saved as 0d335b293196
+17:48:24 R1: 3 change(s), e.g. no access-list 101  -> saved 5fb0605e9e35
+
+$ ios-rewind pt history R1   [exit 0]
+ID            TAKEN (UTC)           ORIGIN    SOURCE
+0d335b293196  2026-12-01T09:48:20Z  captured  pt snapshot
+0d335b293196  2026-12-01T09:48:21Z  captured  pt watch
+5fb0605e9e35  2026-12-01T09:48:24Z  captured  pt watch
+
+$ ios-rewind pt restore R1 --to 0d335b29 --dry-run   [exit 0]
+To bring R1 back to 0d335b293196 (2026-12-01T09:48:20Z, pt snapshot):
+  interface GigabitEthernet0/1: no shutdown
+  no access-list 101
+  access-list 101 deny tcp any any eq telnet
+  access-list 101 permit ip any any
+
+$ ios-rewind pt restore R1 --to 0d335b29 --yes   [exit 0]
+To bring R1 back to 0d335b293196 (2026-12-01T09:48:20Z, pt snapshot):
+  interface GigabitEthernet0/1: no shutdown
+  no access-list 101
+  access-list 101 deny tcp any any eq telnet
+  access-list 101 permit ip any any
+verified: identical (safety snapshot 5fb0605e9e35)
+
+
+--- no bridge running: ios-rewind hosts its own (2026-12-01) ---
+port 54321 before: refused
+$ ios-rewind pt snapshot R1   -> saved 0d335b293196 for R1 (2911, serial FTX1524S3Z2-)   [2.3 s incl. PT connecting]
+$ ios-rewind pt snapshot SW1  -> saved 09139a5d8a3f for SW1 (2960-24TT, serial CAT1010TNT4-)
+port 54321 after: refused (hosted bridge stopped on exit)

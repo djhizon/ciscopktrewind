@@ -1,0 +1,117 @@
+# Handoff: ios-rewind (read this first in a new session)
+
+Last updated 2026-12-01 by the session that started the project.
+Full history of that session (decisions, reasoning, test output):
+`~/.claude/projects/-Users-dj/69e28bd1-5c0c-4c46-8ed9-a15f353f99c8.jsonl`. It's long; search it rather than reading it all.
+
+## What we're building
+
+`ios-rewind` (working name, renamable): automatic config snapshots and **verified** rollback for Cisco IOS, for students who break their Packet Tracer labs and can't get back. IOS has no undo, and nobody saved the old config.
+
+- A standalone repo owned by the user, meant as a pinned GitHub showcase of real problem-solving. Not AI slop. Niche is fine; usefulness and rigor matter.
+- The core is deterministic and works with no AI.
+- It plugs into **Mats2208/MCP-Packet-Tracer** (one maintainer, MIT, Python) as an optional dependency: a small PR in his repo, while staying our own repo.
+- Plan and security model: **`docs/architecture-plan.md`**. Read it before designing anything.
+
+## How the user wants us to work
+
+- Use **Fable** (`model: "fable"`) for architecture, security, feature and method decisions. **One Fable agent at a time, don't spam agents.** Opus 5.5 for routine implementation.
+- Ask before commits, pushes, creating the GitHub repo, or posting anything to Mats2208's repo. Nothing has been committed and there's no git repo yet.
+- Don't enter the user's passwords (NetAcad sign-in is theirs). Don't approve permission prompts for them.
+- **Don't use computer use** (user: too slow, not worth it). Exhaust APIs and scripts first; batch any unavoidable manual step into one ask.
+- Short plain-English updates. Bring the user decisions, not surveys of options.
+
+## Environment
+
+- macOS 15.7, Intel i9. Packet Tracer **9.0.0** at `/Applications/Cisco Packet Tracer 9.0.0/`. Mats2208 verified on 9.0.1; updating is optional.
+- Docker 29, Python 3.13, uv (Homebrew), `gh` signed in as djhizon.
+- Project venv: `~/Projects/ios-rewind/.venv` (hier_config 4.0.0, pydantic 2.14).
+- Reference clone of his repo: `~/Projects/MCP-Packet-Tracer-ref` at bd3bc03, with its own `.venv` (his test deps). Branch `local/fix-backup-comma-split` holds an uncommitted local fix; see `docs/upstream-bugs.md`. `uv` is NOT installed (the Homebrew install was cut off); use `python3 -m venv`.
+- His extension v0.12.0 is installed in PT (we replaced the user's old v3, which predates the token). Window: Extensions → MCP BUILDER, showing Activity/Tools tabs.
+
+## Talking to Packet Tracer without the MCP
+
+We run his bridge standalone and send Script-Engine JS directly. No MCP registration needed.
+
+```bash
+cd ~/Projects/ios-rewind/spikes
+export PT_MCP_SRC=~/Projects/MCP-Packet-Tracer-ref/src
+../.venv/bin/python -u pt_bridge_server.py      # keep running (background); prints "PT connected"
+../.venv/bin/python pt_send.py 'reportResult("devices="+ipc.network().getDeviceCount())'
+```
+
+If PT shows "Bridge: offline", open the MCP Control Center window → Tools → Reload token, or reopen the window. The token lives at `~/.local/state/packet-tracer-mcp/bridge_token`.
+
+The lab has one 2911 router named **R1**, created through the API. The lab file isn't saved; if PT was restarted, recreate it:
+
+```bash
+../.venv/bin/python pt_send.py 'var lw=ipc.appWindow().getActiveWorkspace().getLogicalWorkspace();var d=ipc.network().getDevice(lw.addDevice(0,"2911",250,200));d.setName("R1");if(d.isBooting&&d.isBooting())d.skipBoot();reportResult(d.getName())'
+```
+
+## Measured facts (PT 9.0.0, macOS)
+
+1. `device.enterCommand(cmd, mode)` returns `{first: status, second: output}`: 0 ok, 2 invalid, 4 not implemented. Mode `"global"` resets to global config; `""` keeps the current sub-mode.
+2. PT does **not** auto-exit a sub-mode for a top-level command, unlike real IOS. Apply by structure: top-level lines in `"global"`, indented lines in `""`.
+3. **Spike 2 PASSED (2026-12-01): restores don't disturb a student, if they never send `end`.** `spikes/spike_halftyped.py`: the "student" types `description half` into con0 char by char (`cl.enterChar`, the CLI tab's buffer), a restore runs via `device.enterCommand`, then the student types ` typed-ok` + Enter. Both variants: the line landed on Gi0/0, the prompt stayed `R1(config-if)#`, and the restore applied and undid cleanly. **With `end`, IOS prints `SYS-5-CONFIG_I` into the student's console ~1 s later; without `end`, nothing.** Rule: restores never send `end`. Also measured: an unknown word at `R1#` (even `end`) starts a hostname lookup that freezes con0 and drops input until Ctrl+Shift+6 (`cl.enterChar(30,0)`). The engine must never type into con0; console recovery sends Ctrl+Shift+6 first. Residual: the student input was simulated via `enterChar`, not physical keys; the earlier partial run below used real keystrokes for polling.
+   Earlier partial run (real keystrokes, another session): (2026-12-01, real keystrokes via computer use put con0 at `R1(config-if)#` on Gi0/0): 50/50 API polls ok (7–18 ms), prompt stayed `R1(config-if)#` on every poll and after the restore (readable via `getCommandLine().getPrompt()`), restore landed on Gi0/1, config hash changed once. But the restore's `end` printed `%SYS-5-CONFIG_I: Configured from console by console` into the student's console mid-line (old CONFIG_I lines there likely came from spike 1). Still untested: whether a half-typed line survives a restore and the next line lands on Gi0/0. Harness: `spikes/spike_live_console.py`.
+4. PT normalizes running-config (`eq 23` → `eq telnet`, vty password shown as `password 7 …`) and always includes default lines (`duplex auto`, `interface Vlan1`, `line con 0`, `license udi`, `ip classless`, …). **Targets must be device captures, never hand-written text.**
+5. hier_config traps: numbered ACL undo emits `no access-list 101 <line>`, which deletes the **whole** ACL in IOS. Restoring a lost first line appends it at the end (wrong order). Named ACLs with sequence numbers are fine. Diffing hand-written text produces bogus `no` lines PT rejects.
+6. Mats2208's apply tool always runs `write memory`. His `pt_backup_config` reads startup-config only and splits on commas. Neither is usable as our snapshot source.
+7. Early round-trip runs reported a false "9/9" (mistakes had been rejected, baseline corrupted, request IDs reused). Keep that story for the README's honesty section.
+
+## Status
+
+- Done: idea and scope, Fable plan, bridge working, console-clash test (simulated), harness fixes (unique request IDs, `JSON.stringify` replies).
+- Done: **spike 1** (see result below). Re-run with `../.venv/bin/python -u spike_pt_roundtrip.py [case names]`.
+- Done: **spike 2** (see fact 3). No computer use or manual typing needed: `cl.enterChar` simulates the student.
+- Done: **spike 3 PASSED 3/3** (`spikes/spike_vlans.py`, SW1 = 2960-24TT created via API). **On PT's 2960, VLANs are NOT in running-config** (no `vlan` / `name` lines at all), so a snapshot must include the `d.getProcess('VlanManager')` table (number, name) plus port access VLANs (`port.getAccessVlan()`). Restores (structured, no `end`) fixed a deleted VLAN, a renamed VLAN and a port moved to the wrong VLAN, verified by reading both sources back.
+- Also measured: `d.enterCommand('show startup-config','enable')` returns the startup-config with real newlines and keeps a comma line intact. That's the fix suggested to Mats2208 for his `pt_backup_config` comma-split bug, which is confirmed reproducible.
+- **Upstream bugs: keep a record and fix locally; do NOT post to GitHub** (user, 2026-12-01). Log: `docs/upstream-bugs.md`; patches: `docs/upstream-patches/`. Drafts in `docs/outreach/` stay unposted until the user says otherwise.
+- Done: **work package 1** (2026-12-01): `src/ios_rewind/{model,parse,normalize}.py`, zero runtime deps. Parser: indentation tree; drops headers (`Building configuration...`, `Current configuration : N bytes`, `Using N bytes`), `!` comments, blank lines, final `end`, never inside a banner; banners are one node (`^C` or a typed delimiter); unclosed banner raises `ConfigParseError`. Canonical = `render(parse(text))`. Snapshot id = `state_digest(config, vlans)` (VLANs included because PT's 2960 keeps them out of running-config). Tests: 31 passing (unit, golden over `corpus/pt-9.0.0/` real captures, Hypothesis properties); a deliberately broken parser was caught by the golden tests. Dev env: `.venv/bin/pip install -e ".[dev]"`, `.venv/bin/python -m pytest`.
+- Logo: **final, chosen by the user (2026-12-01)**. Source `docs/brand/logo.svg`, generated by `docs/brand/make_logo.py` (all sizes/colours are named constants at the top); exports `docs/brand/logo-{1024,512,256,128,64}.png` (rendered with `qlmanage`, resized with `sips`). Design: macOS squircle tile, black disc of white 1s/0s set like Terminal (SF Mono Regular, natural spacing, line height 1.19), thick system-green ring arrow counter-clockwise, big double head (right head on top, casting a shadow onto a deeper left head), even shaft, 14 px gap at the tail, one two-stop gradient. Caveat: the SVG uses SF Mono by name, so off-Mac it falls back to another monospace font; the PNGs are the stable form. Check SF Mono's license before converting its glyphs to outlines for public use.
+- Git: `git init` done, **nothing committed yet** (ask the user first).
+- Done: **work package 2** (2026-12-01): `src/ios_rewind/rules/ios.py` (IOS semantics as data: single-valued settings overwrite instead of negating; numbered ACLs and named ACLs rebuild as ordered lists; OSPF/EIGRP `network` order only matters when ranges overlap; physical interfaces, Vlan1 and lines are never deleted; banners retyped with a delimiter not in the text, because typing ^C garbles them on PT; dangerous commands such as reload/erase/copy/do/write/end are refused) and `src/ios_rewind/plan.py` (`plan`, `to_commands`, `diff_is_empty`, `UnsafePlanError`). Phases: 1 remove inside containers, 2 remove global, 3 add global, 4 add inside containers, so references are removed before definitions and added after them. Never sends `end`. VLAN table diffs included.
+- **Proof on real PT (2026-12-01): 15/15 restored, 0 fail, 0 void, one single run** (`spikes/proof_planner_pt.py`, output `docs/proof-2026-12-01-planner-pt.txt`): spike 1's 12 mistakes (including the 3 hier_config failures) plus changed banner, extra ACL applied to a port, wrong description. 3 cases are equivalent but not text-identical (PT reorders interface lines); the equivalence check is our own planner, so the verifier (WP4) must report exact and semantic match separately.
+- Tests: 64 passing (`.venv/bin/python -m pytest`), pyflakes clean.
+- Done: **work package 3** (2026-12-01): `src/ios_rewind/store.py` + `src/ios_rewind/redact.py`. Store: root `$IOS_REWIND_HOME` (absolute only) > `$XDG_STATE_HOME/ios-rewind` (absolute only) > `~/.local/state/ios-rewind`; refuses a non-empty folder that isn't ours (marker `.ios-rewind-store`); dirs 0700, files 0600; symlinks refused everywhere; content-addressed `snapshots/<state_digest>.json` with a checksum over every field; append-only `history.jsonl` (a half-written last line is ignored and repaired); unique temp files (`mkstemp`) and atomic replace; corrupt files are rewritten on save; every malformed case raises `CorruptSnapshotError`; ids validated as hex (prefix of 6 or more chars allowed); device key = sha256(model, serial) so a hostname change is the same device; `latest()` reports the latest sighting; `export()` redacts by default; `Snapshot.config_text` is excluded from its repr. Redaction: 19 IOS secret syntaxes, any spacing or case, `no`/`default` forms, options like `level 15`, values with spaces hidden to end of line, banner text skipped via the parser's shared `banner_start`, unclosed banner fails closed, idempotent. Corpus guard (`corpus/allowed-secrets.txt`): scans every corpus file line by line and reports file:line plus a sha256 prefix, never the value.
+- Security review (one Fable reviewer, 2026-12-01) found 11 issues; all reproduced and fixed test-first except **Windows**: file modes aren't enforced there (relies on profile permissions; documented in `store.py`). Revisit before Windows support, since many PT students use Windows.
+- Tests: 156 passing, pyflakes clean.
+- Done: **work package 4** (2026-12-01): `verify.py` (status verified/mismatch/rejected/unverified; reports `exact` and `semantic` separately; residual commands redacted), `apply.py` `restore()` (refuse wrong device by model+serial; safety snapshot first; imported snapshots need `confirm_imported`; dry run; re-read before typing and refuse if the device changed; type the plan; read back and verify; never claims success without verify; VLANs are planned only when BOTH sides have a table, so a pasted snapshot never deletes VLANs), `transports/__init__.py` (Transport protocol, DeviceState, CommandResult), `transports/pt.py` (PTTransport over an injected `send_and_wait`, never imports packet-tracer-mcp, JS values via json.dumps, unsafe names refused, stops at the first rejected command, chunks), `transports/paste.py` (paste-ready text with configure terminal / exit / end; secret lines left out unless --show-secrets), `cli.py` (`ios-rewind snapshot|history|show|diff|plan`, paste mode; installed as a console script).
+- **Proof on real PT (2026-12-01)**, `spikes/proof_restore_pt.py` → `docs/proof-2026-12-01-restore-pt.txt`: R1 with 3 simultaneous mistakes → verified, exact; SW1 deleted VLAN + port in wrong VLAN → verified, exact; dry run typed nothing; foreign snapshot refused.
+- Decision (user, 2026-12-01): **optional extra `ios-rewind[pt]`** (`packet-tracer-mcp>=0.12,<0.13`, pinned because we use his non-public bridge modules).
+- Done: **WP4b** (2026-12-01): `transports/pt_bridge.py` `connect()` uses an already-running bridge (e.g. his MCP) or hosts his `PTCommandBridge` itself, waits for PT's extension, and stops a hosted bridge on exit; a 401 means a foreign token; a missing extra gives a one-line install hint; the token is never stored, printed or logged. CLI: `ios-rewind pt snapshot|history|restore|watch` (restore shows the plan, asks `yes` or needs `--yes` off a terminal, `--dry-run`, `--confirm-imported`; watch polls about every 1 s, saves on change, reports a bridge blip once and keeps going). Dry runs save nothing and work for imported snapshots; the safety snapshot is saved only right before typing.
+- **Proof on real PT** (`spikes/proof_cli_pt.py` → `docs/proof-2026-12-01-cli-pt.txt`): pt snapshot → pt watch caught a student breaking R1 within 1 s → history → restore --dry-run → restore --yes → **verified, identical**; with no bridge running, ios-rewind hosted its own, PT connected in about 2 s, and the bridge was stopped afterwards.
+- **Talking to PT now:** just run `.venv/bin/ios-rewind pt ...` (no spike bridge needed). The spike scripts still use `pt_bridge_server.py`.
+- Tests: 219 passing, pyflakes clean.
+- Done: **WP5** (2026-12-01): `proof/run_pt.py` (library-based proof suite: 22 fixed mistakes + random combos with conflicts excluded; pass/fail/void; writes `proof/results/<date>-seed<S>-n<N>.md` with PT build, OS, Python, seed and every trial; leaves the lab as found). **Result: 82/82 verified, 0 fail, 0 void (seed 7, 60 random), 64/82 text-identical** (`proof/results/2026-12-01-seed7-n60.md`). `docs/adr/0001..0010` + index; README rewritten (problem, demo, proof, why it's hard, install/use, safety, limitations, honest history, thanks, not affiliated with Cisco); `AI_USAGE.md`; `.github/workflows/tests.yml` (ubuntu+macos, Python 3.11-3.13, offline tests + pyflakes; verified in a clean venv without the pt extra: 219 passed).
+- LICENSE: MIT, `Copyright (c) 2026 djhizon` (user, 2026-12-01).
+- **Open before publishing:** first commit (ask); GitHub repo creation and push (ask); PyPI release (later); integration issue/PR for Mats2208 (drafts in `docs/outreach/`, not to be posted until the user says so); reminder to turn computer use off at the end (see that section).
+
+## When the project is finished: remind the user to turn computer use off
+
+The user asked to be reminded. Things they turned on for this project:
+- Settings → Capabilities → **Enable computer use**: off.
+- Settings → Advanced → **Chat and Cowork unified**: back to off, if they don't want it otherwise.
+- macOS System Settings → Privacy & Security → **Screen Recording** and **Accessibility**: remove Claude.
+- Any per-app permissions granted to Claude (e.g. Packet Tracer).
+
+The org-level "Computer use" toggle in Admin settings was already on before this project; leave it unless they say otherwise.
+
+## Decisions (user, 2026-12-01)
+
+1. **Own diff engine.** hier_config only as a dev/test oracle, never a runtime dependency.
+2. **Watcher in v1:** poll running-config and snapshot on change (spike 2 passed).
+3. **Contact Mats2208 now**, with spike 1 and 2 evidence. Draft: `docs/outreach/mats2208-issue.md`. Posting it needs the user's OK on the final text.
+
+## Spike 1 result (2026-12-01, PT 9.0.0, 2911, hier_config 4.0.0 as undo engine)
+
+**9 / 12 pass, 3 fail, 0 void.** Baseline: device capture, 45 canonical lines, hash ed255f8ad15c. One run hit a bridge blip (a PT call timed out); the 5 affected cases were re-run cleanly.
+
+- PASS: shutdown wrong port; removed OSPF network; changed interface IP; ACL wrong direction; removed whole OSPF process; extra static route; deleted ACL still applied; changed vty password (`password 7 <hash>` re-entry works on PT); deleted DHCP pool.
+- FAIL, **security-relevant**: numbered ACL, added line. Undo `no access-list 101 deny ip any any` deleted the WHOLE ACL 101 on PT; the interface then filters nothing. Needs the section-replacement rule.
+- FAIL: numbered ACL, lost first line. Re-added at the end, so telnet is no longer blocked. Same rule.
+- FAIL, cosmetic: wrong OSPF wildcard. Correct line restored but in a different position. Needs a rule decision on whether order is significant for OSPF `network` statements (it can be when ranges overlap).
+
+Takeaway: supports decision 1 (own engine). Common cases work; numbered ACLs fail dangerously.
+
+Operational note: the bridge can drop briefly (the bridge log showed "waiting for PT" then "PT connected"). The real tool must retry or resume and never treat a timeout as a result.

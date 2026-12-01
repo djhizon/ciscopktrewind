@@ -1,0 +1,30 @@
+{
+  "device": "R1",
+  "model": "2911",
+  "serial": "FTX1524S3Z2-",
+  "hostname": "R1",
+  "source": "PT 9.0.0 macOS, show running-config via device.enterCommand",
+  "captured": "2026-12-01",
+  "vlans": [
+    {
+      "number": 1,
+      "name": "default"
+    },
+    {
+      "number": 1002,
+      "name": "fddi-default"
+    },
+    {
+      "number": 1003,
+      "name": "token-ring-default"
+    },
+    {
+      "number": 1004,
+      "name": "fddinet-default"
+    },
+    {
+      "number": 1005,
+      "name": "trnet-default"
+    }
+  ]
+}
