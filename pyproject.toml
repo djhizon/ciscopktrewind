@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ciscopktrewind"
-version = "0.0.1"
+version = "0.1.0"
 description = "Snapshots and verified rollback for Cisco IOS configs, for labs where a typo shouldn't cost an afternoon."
 readme = "README.md"
 requires-python = ">=3.11"

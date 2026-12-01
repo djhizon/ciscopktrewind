@@ -21,6 +21,7 @@ FILE may be "-" for standard input. Output never shows secrets unless you pass
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 
@@ -30,7 +31,7 @@ from .plan import UnsafePlanError, plan
 from .redact import redact
 from .apply import RestoreRefused, restore
 from .normalize import state_digest
-from .store import SnapshotStore, StoreError, new_snapshot
+from .store import SnapshotStore, StoreError, device_key, new_snapshot
 from .transports import TransportError, paste
 
 _HOSTNAME = re.compile(r"^hostname (\S+)", re.MULTILINE)
@@ -58,6 +59,8 @@ def _cmd_snapshot(a, store: SnapshotStore) -> int:
 
 
 def _cmd_history(a, store: SnapshotStore) -> int:
+    if a.device is None:
+        return _cmd_lab_history(a, store)
     hist = store.history(_identity(a.device))
     if not hist:
         print(f"no snapshots for {a.device}")
@@ -104,6 +107,321 @@ def _cmd_plan(a, store: SnapshotStore) -> int:
         print(f"ciscopktrewind: {held} line(s) with secrets left out; add --show-secrets to include them",
               file=sys.stderr)
     return 0
+
+
+# --- getting started: setup and status ------------------------------------------
+
+
+def _lab_device_names() -> list[str]:
+    """Connect to Packet Tracer and list the open lab's devices (for setup/status)."""
+    from .transports import pt_bridge
+    sender = pt_bridge.connect()
+    try:
+        raw = sender("var n=ipc.network(),a=[];for(var i=0;i<n.getDeviceCount();i++){"
+                     "var x=String(n.getDeviceAt(i).getName());if(x.indexOf('Power Distribution')!==0){a.push(x);}}"
+                     "reportResult(JSON.stringify(a));", 15)
+    finally:
+        sender.close()
+    if raw is None:
+        raise TransportError("Packet Tracer didn't answer")
+    return json.loads(raw)
+
+
+def _ask(question: str) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _cmd_setup(a, store: SnapshotStore) -> int:
+    from . import pt_setup
+    return pt_setup.setup(ask=_ask, connect=_lab_device_names, assume_yes=a.yes)
+
+
+def _cmd_status(a, store: SnapshotStore) -> int:
+    from . import pt_setup
+    installs = pt_setup.find_packet_tracer()
+    if installs:
+        pt = installs[0]
+        ext = "installed" if pt_setup.extension_installed(pt) else "missing (run: ciscopktrewind setup)"
+        print(f"Packet Tracer {pt.version}: found. Extension: {ext}.")
+    else:
+        print("Packet Tracer: not found.")
+    try:
+        names = _lab_device_names()
+        print(f"Connected: yes. Lab devices: {', '.join(names) if names else 'none'}.")
+    except TransportError as exc:
+        print(f"Connected: no ({exc}).")
+    privacy = {True: "privately", False: "in", None: "in"}[store.private]
+    note = "" if store.private else "  (couldn't confirm it's private to your account on this system)"
+    print(f"Snapshots are kept {privacy} {store.root}{note}")
+    return 0
+
+
+# --- the whole lab: start, history, undo ----------------------------------------
+
+
+def _connect_lab():
+    """(PTLab, close). Replaced in tests; imports packet-tracer-mcp lazily."""
+    from .transports import pt_bridge
+    from .transports.pt import PTLab
+    sender = pt_bridge.connect()
+    return PTLab(sender), sender.close
+
+
+def _lab_id(store: SnapshotStore, state) -> str:
+    keys = [device_key(st.identity) for _, st in state.devices]
+    keys += [device_key(DeviceIdentity(model, serial, name)) for name, model, serial in state.others]
+    names = [n for n, _ in state.devices] + [o[0] for o in state.others]
+    return store.lab_for(keys, names)
+
+
+def _cmd_start(a, store: SnapshotStore) -> int:
+    import time
+    from .lab import Watcher
+    lab, close = _connect_lab()
+    try:
+        state = lab.read_lab()
+        lab_id = _lab_id(store, state)
+        watcher = Watcher(store, lab_id)
+        for line in watcher.poll(state):
+            print(line, flush=True)
+        _take_save_point(lab, store, lab_id, state, "at start")
+        print("Save point taken. Leave this window open. Undo a change any time with: ciscopktrewind undo",
+              flush=True)
+        polls, failing = 1, False
+        last_change, last_point, pending = 0.0, time.monotonic(), False
+        while a.max_polls == 0 or polls < a.max_polls:
+            time.sleep(a.interval)
+            polls += 1
+            try:
+                state = lab.read_lab()
+            except TransportError as exc:
+                if not failing:
+                    print(f"Can't read the lab right now ({exc}); trying again.", flush=True)
+                failing = True
+                continue
+            if failing:
+                print("Reading the lab again.", flush=True)
+            failing = False
+            lines = watcher.poll(state)
+            for line in lines:
+                print(line, flush=True)
+            now = time.monotonic()
+            if lines:
+                last_change, pending = now, True
+            # A save point once things settle: 30 s after the last change, at most every 5 min.
+            if pending and now - last_change >= a.save_quiet and now - last_point >= a.save_every:
+                _take_save_point(lab, store, lab_id, state, "after changes")
+                last_point, pending = now, False
+    except KeyboardInterrupt:
+        print("\nStopped. Your history is kept: ciscopktrewind history")
+    finally:
+        close()
+    return 0
+
+
+def _cmd_lab_history(a, store: SnapshotStore) -> int:
+    from .lab import local_time, rewound, undoable
+    lab, close = _connect_lab()
+    try:
+        lab_id = _lab_id(store, lab.read_lab())
+    finally:
+        close()
+    t = store.timeline(lab_id)
+    open_ = set(undoable(t))
+    undone = {e.get("undoes") for e in t if e.get("kind") == "undo"}
+    gone = rewound(t)
+    rows = []
+    for n, e in enumerate(t, 1):
+        if a.filter and e.get("device") not in (a.filter, "lab"):
+            continue
+        kind = e.get("kind")
+        if kind == "baseline":
+            continue
+        if kind == "savepoint":
+            t5 = local_time(e.get("at", ""))[:5]
+            rows.append(f"{'*':>4}  {local_time(e.get('at', ''))}  {e.get('summary')}   [rewind {t5}]")
+            continue
+        if kind == "rewind":
+            text, hint = e.get("summary", "rewound"), ""
+        elif kind == "undo":
+            text, hint = f"{e.get('device')}: undid change {e.get('undoes')} ({e.get('result', 'done')})", ""
+        else:
+            text = f"{e.get('device')}: {e.get('summary', '')}"
+            hint = (f"undo {n}" if n in open_ else "undone" if n in undone else "rewound" if n in gone else
+                    "by ciscopktrewind" if e.get("ours") else
+                    "rewind" if kind in ("added", "removed", "cable") else "")
+        rows.append(f"{n:>4}  {local_time(e.get('at', ''))}  {text}" + (f"   [{hint}]" if hint else ""))
+    if not rows:
+        print("No changes yet. Start watching with: ciscopktrewind start")
+        return 0
+    for row in reversed(rows[-a.n:]):
+        print(row)
+    return 0
+
+
+def _cmd_undo(a, store: SnapshotStore) -> int:
+    from .lab import NothingToUndo, choose_undo, local_time, utc_now
+    lab, close = _connect_lab()
+    try:
+        state = lab.read_lab()
+        lab_id = _lab_id(store, state)
+        try:
+            choice = choose_undo(store.timeline(lab_id), a.target)
+        except NothingToUndo as exc:
+            msg = str(exc)
+            print(f"{msg[0].upper()}{msg[1:]}.")
+            return 1
+        e, device = choice.entry, choice.entry["device"]
+        here = dict(state.devices).get(device)
+        if here is None:
+            print(f"{device} isn't in the lab any more, so it can only come back with rewind.")
+            return 1
+        target = store.load(here.identity, e["from"])
+        when = local_time(e.get("at", ""))
+        print(f"Undo one change: only {device} is touched. {device} goes back to how it was just before {when}.")
+        if choice.also_reverts:
+            print(f"This also takes back {len(choice.also_reverts)} later change(s) on {device}: "
+                  + ", ".join(str(n) for n in choice.also_reverts) + ".")
+        t = lab.device(device)
+        preview = restore(t, target, store, dry_run=True)
+        if preview.outcome == "nothing-to-do":
+            print(f"{device} is already back to that state.")
+        else:
+            _print_steps(preview.plan)
+            if not a.yes:
+                if not sys.stdin.isatty():
+                    print("Not a terminal: add --yes to undo without asking.", file=sys.stderr)
+                    return 1
+                if input("Type 'yes' to continue: ").strip().lower() != "yes":
+                    print("Cancelled: nothing was changed.")
+                    return 1
+        _take_save_point(lab, store, lab_id, state, "before undo")
+        r = restore(t, target, store, source="ciscopktrewind undo")
+        ok = r.outcome in ("verified", "nothing-to-do")
+        for n in (choice.number, *choice.also_reverts):
+            store.append_timeline(lab_id, {"at": utc_now(), "kind": "undo", "device": device,
+                                           "key": device_key(here.identity), "undoes": n, "to": target.id,
+                                           "result": "checked" if ok else r.outcome})
+        if ok:
+            print(f"{device} is back to how it was just before {when} (checked).")
+            return 0
+        print(f"Undo didn't finish cleanly: {r.detail}")
+        for c in r.rejected:
+            print(f"  rejected by the device: {redact(c.command)}")
+        return 1
+    finally:
+        close()
+
+
+# --- save points and rewind ------------------------------------------------------
+
+
+def _take_save_point(lab, store: SnapshotStore, lab_id: str, state, reason: str) -> dict:
+    """Save the whole lab (Packet Tracer's own file format) into the private store."""
+    from .lab import utc_now
+    data = lab.save_to_bytes()
+    devices = {}
+    for name, st in state.devices:
+        snap = new_snapshot(st.config_text, st.vlans or (), st.identity, source=f"save point: {reason}")
+        store.save(snap)
+        devices[name] = snap.id
+    m = store.save_checkpoint(lab_id, data, reason=reason, at=utc_now(), devices=devices)
+    store.append_timeline(lab_id, {"at": m["at"], "kind": "savepoint", "device": "lab", "name": m["name"],
+                                   "summary": f"save point: whole lab ({reason})", "ours": True})
+    return m
+
+
+def _cmd_save(a, store: SnapshotStore) -> int:
+    from .lab import local_time
+    lab, close = _connect_lab()
+    try:
+        state = lab.read_lab()
+        m = _take_save_point(lab, store, _lab_id(store, state), state, "saved by you")
+    finally:
+        close()
+    t = local_time(m["at"])
+    print(f"Saved the whole lab at {t}. Rewind to it any time with: ciscopktrewind rewind {t[:5]}")
+    return 0
+
+
+def _pick_save_point(points: list[dict], when: str) -> dict | None:
+    from .lab import local_time
+    if when.isdigit() and 1 <= int(when) <= len(points):
+        return list(reversed(points))[int(when) - 1]           # numbers as `rewind` lists them
+    matches = [p for p in points if local_time(p["at"]).startswith(when)]
+    return matches[-1] if matches else None
+
+
+def _cmd_rewind(a, store: SnapshotStore) -> int:
+    from pathlib import Path
+    from .lab import local_time, utc_now
+    from .plan import diff_is_empty
+    lab, close = _connect_lab()
+    try:
+        state = lab.read_lab()
+        lab_id = _lab_id(store, state)
+        points = store.checkpoints(lab_id)
+        if not points:
+            print("No save points yet. They're taken by `ciscopktrewind start`, or now with: ciscopktrewind save")
+            return 1
+        if a.when is None:
+            print("Save points (newest first):")
+            for i, p in enumerate(reversed(points), 1):
+                print(f"  {i:>2}  {local_time(p['at'])}  ({p['reason']})")
+            print(f"Rewind with: ciscopktrewind rewind {local_time(points[-1]['at'])[:5]}   (or a number)")
+            return 0
+        point = _pick_save_point(points, a.when)
+        if point is None:
+            print(f"No save point at {a.when}. List them with: ciscopktrewind rewind")
+            return 1
+        when = local_time(point["at"])
+        # Changes after this save point, by position in the timeline (exact even within one second).
+        timeline = store.timeline(lab_id)
+        at = next((i for i, e in enumerate(timeline) if e.get("kind") == "savepoint" and e.get("name") == point["name"]), -1)
+        later = [e for e in timeline[at + 1:]
+                 if e.get("kind") in ("change", "cable", "added", "removed") and not e.get("ours")]
+        print(f"Rewind the whole lab to {when}.")
+        if later:
+            shown = "; ".join(f"{e.get('device')}: {e.get('summary')}" for e in later[:3])
+            print(f"These {len(later)} later change(s) will also go: {shown}" + (" ..." if len(later) > 3 else ""))
+        print("Your lab as it is now is kept as a save point first, so this can be rewound too.")
+        if not a.yes:
+            if not sys.stdin.isatty():
+                print("Not a terminal: add --yes to rewind without asking.", file=sys.stderr)
+                return 1
+            if input("Type 'yes' to continue: ").strip().lower() != "yes":
+                print("Cancelled: nothing was changed.")
+                return 1
+        now_point = _take_save_point(lab, store, lab_id, state, "before rewind")
+        data = store.checkpoint_bytes(lab_id, point["name"])        # refuses a file that doesn't match
+        active = lab.active_file()
+        folder = Path(active).parent if active else store.lab_dir(lab_id) / "rewound"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = Path(active).stem if active else "lab"
+        copy = folder / f"{stem} (rewound to {when[:5].replace(':', '-')}).pkt"
+        n = 2
+        while copy.exists():
+            copy = folder / f"{stem} (rewound to {when[:5].replace(':', '-')}) {n}.pkt"
+            n += 1
+        copy.write_bytes(data)
+        opened = lab.open_file(str(copy))
+        after = lab.read_lab()
+        here = dict(after.devices)
+        checked = [name for name, sid in point["devices"].items()
+                   if name in here and diff_is_empty(here[name].config_text,
+                                                     store.load(here[name].identity, sid).config_text)]
+        store.append_timeline(lab_id, {"at": utc_now(), "kind": "rewind", "device": "lab", "to": point["name"],
+                                       "kept": now_point["name"], "ours": True,
+                                       "summary": f"rewound the whole lab to {when}"})
+        total = len(point["devices"])
+        status = "checked" if len(checked) == total else f"only {len(checked)} of {total} routers/switches match"
+        print(f"The lab is back to {when} ({status}). It's open as \"{Path(opened).name}\"; "
+              f"your original file is untouched.")
+        return 0 if len(checked) == total else 1
+    finally:
+        close()
 
 
 # --- live Packet Tracer ---------------------------------------------------------
@@ -244,14 +562,42 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="ciscopktrewind", description="Snapshots and verified rollback for Cisco IOS configs.")
     sub = ap.add_subparsers(dest="command", required=True)
 
+    su = sub.add_parser("setup", help="check Packet Tracer, install the extension, connect")
+    su.add_argument("--yes", action="store_true", help="install the extension without asking")
+    su.set_defaults(func=_cmd_setup)
+    st = sub.add_parser("status", help="is everything connected?")
+    st.set_defaults(func=_cmd_status)
+
     s = sub.add_parser("snapshot", help="save a `show running-config` as a snapshot")
     s.add_argument("file", help="config text file, or - for stdin")
     s.add_argument("--device", required=True)
     s.set_defaults(func=_cmd_snapshot)
 
-    h = sub.add_parser("history", help="list a device's snapshots")
-    h.add_argument("--device", required=True)
+    h = sub.add_parser("history", help="numbered list of changes in the open lab (or --device for paste mode)")
+    h.add_argument("filter", nargs="?", help="only this device")
+    h.add_argument("--device", help="paste mode: a device saved with `snapshot`")
+    h.add_argument("-n", type=int, default=20, help="how many lines (default 20)")
     h.set_defaults(func=_cmd_history)
+
+    sa = sub.add_parser("start", help="watch every device in the open lab")
+    sa.add_argument("--interval", type=float, default=1.0, help="seconds between checks (default 1)")
+    sa.add_argument("--max-polls", type=int, default=0, help=argparse.SUPPRESS)
+    sa.add_argument("--save-quiet", type=float, default=30.0, help=argparse.SUPPRESS)
+    sa.add_argument("--save-every", type=float, default=300.0, help=argparse.SUPPRESS)
+    sa.set_defaults(func=_cmd_start)
+
+    un = sub.add_parser("undo", help="undo the last change (or: undo R1, undo 6)")
+    un.add_argument("target", nargs="?", help="a device name or a number from history")
+    un.add_argument("--yes", action="store_true", help="don't ask first")
+    un.set_defaults(func=_cmd_undo)
+
+    sv = sub.add_parser("save", help="take a save point of the whole lab now")
+    sv.set_defaults(func=_cmd_save)
+
+    rw = sub.add_parser("rewind", help="take the whole lab back to a save point (no time: list them)")
+    rw.add_argument("when", nargs="?", help="a time like 18:14, or a number from the list")
+    rw.add_argument("--yes", action="store_true", help="don't ask first")
+    rw.set_defaults(func=_cmd_rewind)
 
     sh = sub.add_parser("show", help="print a snapshot (secrets hidden)")
     sh.add_argument("id")

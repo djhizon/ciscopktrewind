@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable
 
 from ..model import DeviceIdentity, VlanEntry
-from . import CommandResult, DeviceState, TransportError
+from . import CommandResult, DeviceState, LabState, TransportError
 
 SendAndWait = Callable[[str, float], "str | None"]
 _BAD_NAME = re.compile(r"[\x00-\x1f\x7f]")
@@ -111,3 +111,114 @@ class PTTransport:
             if len(got) < len(part):            # stopped at a rejected command
                 break
         return results
+
+
+# Measured (S10): one call reads the whole lab in ~16 ms (4 devices) to ~41 ms (19).
+# Device types: 0 router, 1 switch, 16 multilayer switch run IOS; the hidden
+# "Power Distribution Device" is skipped.
+_READ_LAB = """
+var net = ipc.network(), out = {devices: [], others: [], links: []};
+function v(o, m) { try { return (o && typeof o[m] === 'function') ? o[m]() : null; } catch (e) { return null; } }
+for (var i = 0; i < net.getDeviceCount(); i++) {
+  var d = net.getDeviceAt(i), name = String(d.getName()), type = v(d, 'getType');
+  if (name.indexOf('Power Distribution') === 0) { continue; }
+  var ident = {name: name, model: String(d.getModel()), serial: String(v(d, 'getSerialNumber') || ''),
+               hostname: String(v(d, 'getHostName') || name)};
+  if ((type === 0 || type === 1 || type === 16) && typeof d.enterCommand === 'function') {
+    ident.run = String(d.enterCommand('show running-config', 'enable').second);
+    var vm = null; try { vm = d.getProcess('VlanManager'); } catch (e) { vm = null; }
+    if (vm) { ident.vlans = []; for (var k = 0; k < vm.getVlanCount(); k++) {
+      var x = vm.getVlanAt(k); ident.vlans.push([x.getVlanNumber(), String(x.getName())]); } }
+    out.devices.push(ident);
+  } else { out.others.push([name, ident.model, ident.serial]); }
+}
+for (var k = 0; k < net.getLinkCount(); k++) { var l = net.getLinkAt(k); try {
+  out.links.push([String(l.getPort1().getOwnerDevice().getName()), String(l.getPort1().getName()),
+                  String(l.getPort2().getOwnerDevice().getName()), String(l.getPort2().getName()),
+                  String(l.getConnectionType())]); } catch (e) {} }
+reportResult(JSON.stringify(out));
+"""
+
+
+
+# Save points (S12): fileSaveToBytes leaves the student's active file alone; fileSaveAs*
+# would retarget it. Bytes come back in slices so each reply stays far below the
+# bridge's 1 MiB limit (a byte is up to 5 characters of JSON).
+_SAVE_BEGIN = "__crwSave = ipc.appWindow().fileSaveToBytes(); reportResult(JSON.stringify({len: __crwSave.length}));"
+_SAVE_PART = "reportResult(JSON.stringify([].slice.call(__crwSave, %(a)d, %(b)d)));"
+_SAVE_END = "__crwSave = null; reportResult('1');"
+_OPEN = """
+var fm = ipc.systemFileManager(), p = %(path)s;
+if (!fm.fileExists(p)) { reportResult(JSON.stringify({ok: false, why: 'missing'})); }
+else { var r = ipc.appWindow().fileOpen(p); var f = ipc.appWindow().getActiveFile();
+  reportResult(JSON.stringify({ok: String(r) === '0', ret: String(r), file: f ? String(f.getSavedFilename()) : ''})); }
+"""
+_ACTIVE = "var f = ipc.appWindow().getActiveFile(); reportResult(JSON.stringify(f ? String(f.getSavedFilename()) : ''));"
+SLICE = 150_000
+
+
+class PTLab:
+    """The whole open lab, through one bridge."""
+
+    def __init__(self, send_and_wait: SendAndWait, timeout: float = 30.0):
+        self._send = send_and_wait
+        self.timeout = timeout
+
+    def read_lab(self) -> LabState:
+        raw = self._send(_READ_LAB, self.timeout)
+        if raw is None:
+            raise TransportError("Packet Tracer did not answer (is the bridge connected?)")
+        if raw.startswith(("PT_ERROR", "ERROR")):
+            raise TransportError(f"Packet Tracer reported an error: {raw[:200]}")
+        try:
+            d = json.loads(raw)
+            devices = tuple(
+                (str(x["name"]), DeviceState(
+                    DeviceIdentity(x["model"], x["serial"], x["hostname"]), x["run"],
+                    None if x.get("vlans") is None else tuple(VlanEntry(int(n), str(m)) for n, m in x["vlans"])))
+                for x in d["devices"] if "hostname" in x["run"]       # skip a device still booting
+            )
+            return LabState(devices, tuple(tuple(o) for o in d["others"]), tuple(tuple(l) for l in d["links"]))
+        except (ValueError, KeyError, TypeError):
+            raise TransportError("unreadable reply from Packet Tracer") from None
+
+    def device(self, name: str) -> PTTransport:
+        return PTTransport(name, self._send, self.timeout)
+
+    def _call(self, js: str, timeout: float | None = None):
+        raw = self._send(js, timeout or self.timeout)
+        if raw is None:
+            raise TransportError("Packet Tracer did not answer (is the bridge connected?)")
+        if raw.startswith(("PT_ERROR", "ERROR")):
+            raise TransportError(f"Packet Tracer reported an error: {raw[:200]}")
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise TransportError("unreadable reply from Packet Tracer") from None
+
+    def save_to_bytes(self) -> bytes:
+        """The whole lab as Packet Tracer would save it, without changing the active file."""
+        size = self._call(_SAVE_BEGIN, 120)["len"]
+        try:
+            out = bytearray()
+            for a in range(0, size, SLICE):
+                part = self._call(_SAVE_PART % {"a": a, "b": min(a + SLICE, size)}, 60)
+                out += bytes((b + 256) % 256 for b in part)      # PT gives signed bytes
+        finally:
+            self._call(_SAVE_END)
+        if len(out) != size or not out:
+            raise TransportError("the save point came back incomplete")
+        return bytes(out)
+
+    def open_file(self, path: str) -> str:
+        """Open a .pkt and return the active file. Packet Tracer discards unsaved
+        changes without asking (S12), so callers take a save point first."""
+        r = self._call(_OPEN % {"path": _js(path)}, 120)
+        if not r.get("ok"):
+            raise TransportError(f"Packet Tracer couldn't open the file ({r.get('why') or r.get('ret')})")
+        return r["file"]
+
+    def active_file(self) -> str:
+        """The file Packet Tracer saves to on Ctrl+S ('' if the lab was never saved)."""
+        return self._call(_ACTIVE)
+

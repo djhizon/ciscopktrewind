@@ -298,3 +298,46 @@ def test_symlinked_history_file_is_refused(store, tmp_path):
 def test_snapshot_repr_does_not_show_config():
     s = snap()
     assert "0822455D0A16" not in repr(s)
+
+
+# --- save points ---------------------------------------------------------------------
+
+def test_save_point_round_trip_is_private_and_fingerprinted(store):
+    lab = store.lab_for(["k1"], ["R1"])
+    m = store.save_checkpoint(lab, b"PKT bytes", reason="at start", at="2026-12-01T10:00:00Z", devices={"R1": "a" * 64})
+    assert store.checkpoint_bytes(lab, m["name"]) == b"PKT bytes"
+    assert [c["name"] for c in store.checkpoints(lab)] == [m["name"]]
+    if POSIX:
+        pkt = next(store.root.rglob("checkpoints/*.pkt"))
+        assert stat.S_IMODE(pkt.stat().st_mode) & 0o077 == 0
+
+
+def test_tampered_save_point_is_refused(store):
+    lab = store.lab_for(["k1"], ["R1"])
+    m = store.save_checkpoint(lab, b"good", reason="x", at="2026-12-01T10:00:00Z", devices={})
+    next(store.root.rglob("checkpoints/*.pkt")).write_bytes(b"evil")
+    with pytest.raises(CorruptSnapshotError):
+        store.checkpoint_bytes(lab, m["name"])
+
+
+@pytest.mark.parametrize("bad", ["../x", "20261201T100000Z/../../y", "", "latest"])
+def test_save_point_names_are_validated(store, bad):
+    lab = store.lab_for(["k1"], ["R1"])
+    with pytest.raises(StoreError):
+        store.checkpoint_bytes(lab, bad)
+
+
+def test_pruning_keeps_the_newest_and_one_per_older_hour(store):
+    lab = store.lab_for(["k1"], ["R1"])
+    for h in (8, 9):
+        for m in (0, 20, 40):
+            store.save_checkpoint(lab, b"x", reason="r", at=f"2026-12-01T{h:02d}:{m:02d}:00Z", devices={}, keep=2)
+    names = [c["name"] for c in store.checkpoints(lab)]
+    assert names == ["20261201T084000Z", "20261201T092000Z", "20261201T094000Z"]
+
+
+def test_two_save_points_in_the_same_second_both_kept(store):
+    lab = store.lab_for(["k1"], ["R1"])
+    a = store.save_checkpoint(lab, b"1", reason="r", at="2026-12-01T10:00:00Z", devices={})
+    b = store.save_checkpoint(lab, b"2", reason="r", at="2026-12-01T10:00:00Z", devices={})
+    assert a["name"] != b["name"] and store.checkpoint_bytes(lab, b["name"]) == b"2"

@@ -1,6 +1,8 @@
 # Plan: CLI session log, "what did I type", startup-config tracking
 
-**Status: designed, waiting for the user's go-ahead. Nothing here is built yet.**
+**Status: APPROVED 2026-12-01 with all recommendations** (user: "go with all your recommendations, start building"):
+logs stored already redacted; logging on by default with `--no-log`; save points silent only if S12 passes, else copy-on-save + explicit `save`;
+`setup` downloads the pinned, hash-checked extension after asking; Windows built but claimed only after a real-Windows proof run.
 Design by a Fable architecture review (2026-12-01), checked against the code and the console measurements (spike 4, `spikes/spike_console_buffer.py`).
 
 ## Requirement for everything from here on (user, 2026-12-01)

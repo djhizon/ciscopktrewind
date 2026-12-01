@@ -33,3 +33,17 @@ class Transport(Protocol):
     def apply(self, commands: list[tuple[str, str]]) -> list[CommandResult]:
         """Type (mode, command) pairs in order; mode "global" or "" (current sub-mode)."""
         ...
+
+
+@dataclass(frozen=True)
+class LabState:
+    """Everything one read of the open lab returns.
+
+    `devices`: routers and switches (IOS) as (name in the lab, state).
+    `others`: every other device as (name, model, serial); covered by save points for now.
+    `links`: cables as (device A, port A, device B, port B, cable type).
+    """
+
+    devices: tuple[tuple[str, DeviceState], ...]
+    others: tuple[tuple[str, str, str], ...]
+    links: tuple[tuple[str, str, str, str, str], ...]

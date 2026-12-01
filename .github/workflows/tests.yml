@@ -24,3 +24,16 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pyflakes src tests proof
       - run: python -m pytest
+
+  windows:
+    # Built, not yet claimed: Windows support is claimed only after a real
+    # Windows + Packet Tracer proof run (docs/plan-all-in-one.md).
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest

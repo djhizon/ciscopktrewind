@@ -12,3 +12,5 @@ Short records of the decisions that shape ciscopktrewind, each with the evidence
 - [0008. No IOS simulator in CI](0008-no-simulator-in-ci.md)
 - [0009. The watcher polls; it doesn't hook](0009-watcher-polls.md)
 - [0010. No `write memory` by default](0010-no-write-memory.md)
+- [0011. Silent save points through fileSaveToBytes](0011-silent-save-points.md)
+- [0012. Two verbs: undo one change, rewind the whole lab](0012-undo-and-rewind.md)

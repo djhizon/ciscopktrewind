@@ -46,6 +46,8 @@ MARKER = ".ciscopktrewind-store"
 MIN_PREFIX = 6
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _PREFIX = re.compile(r"^[0-9a-f]{%d,64}$" % MIN_PREFIX)
+_LAB_ID = re.compile(r"^[0-9a-f]{16}$")
+_CHECKPOINT = re.compile(r"^\d{8}T\d{6}Z(-\d+)?$")
 _POSIX = sys.platform != "win32"
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _BAD_FILE = (ValueError, KeyError, TypeError, AttributeError, UnicodeDecodeError, ConfigParseError)
@@ -68,13 +70,17 @@ class HistoryEntry:
 
 
 def default_root() -> Path:
-    """$CISCOPKTREWIND_HOME (must be absolute), else $XDG_STATE_HOME/ciscopktrewind (ignored
-    if relative, as the XDG spec says), else ~/.local/state/ciscopktrewind."""
+    """$CISCOPKTREWIND_HOME (must be absolute); else on Windows %LOCALAPPDATA%\\ciscopktrewind;
+    else $XDG_STATE_HOME/ciscopktrewind (ignored if relative, as the XDG spec says);
+    else ~/.local/state/ciscopktrewind."""
     home = os.environ.get("CISCOPKTREWIND_HOME")
     if home:
         if not os.path.isabs(home):
             raise StoreError("CISCOPKTREWIND_HOME must be an absolute path")
         return Path(home)
+    local = os.environ.get("LOCALAPPDATA")
+    if sys.platform == "win32" and local and os.path.isabs(local):
+        return Path(local) / APP
     xdg = os.environ.get("XDG_STATE_HOME")
     if xdg and os.path.isabs(xdg):
         return Path(xdg) / APP
@@ -108,6 +114,7 @@ def device_key(identity: DeviceIdentity) -> str:
 class SnapshotStore:
     def __init__(self, root: str | os.PathLike | None = None):
         self.root = Path(root) if root is not None else default_root()
+        self.private: bool | None = True if _POSIX else None   # Windows: None = not verified
 
     # -- writing -------------------------------------------------------------
 
@@ -222,6 +229,139 @@ class SnapshotStore:
             text += "".join(f"!   vlan {v.number} {v.name}\n" for v in snap.vlans)
         return _redact(text) if redact else text
 
+    # -- labs and their timeline --------------------------------------------
+
+    def lab_for(self, device_keys: list[str], names: list[str]) -> str:
+        """The id of the stored lab these devices belong to, creating it if new.
+
+        A lab is the same lab when at least half of its known devices are present,
+        so adding or deleting a device doesn't start a new history.
+        """
+        keys = sorted(set(device_keys))
+        labs = self._private_dir(self._claimed() / "labs")
+        best, best_overlap = None, 0.0
+        for d in sorted(labs.iterdir()) if labs.is_dir() else []:
+            if not (_LAB_ID.match(d.name) and (d / "lab.json").is_file()):
+                continue
+            try:
+                known = set(json.loads((d / "lab.json").read_text(encoding="utf-8"))["device_keys"])
+            except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+                continue
+            overlap = len(known & set(keys)) / max(len(known), 1)
+            if overlap >= 0.5 and overlap > best_overlap:
+                best, best_overlap = d.name, overlap
+        lab_id = best or hashlib.sha256("\0".join(keys).encode()).hexdigest()[:16]
+        ldir = self._private_dir(labs / lab_id)
+        self._write_atomic(ldir / "lab.json", json.dumps({"device_keys": keys, "names": sorted(names)}, sort_keys=True))
+        return lab_id
+
+    def lab_dir(self, lab_id: str) -> Path:
+        if not _LAB_ID.match(lab_id):
+            raise StoreError("not a lab id")
+        return self.root / "labs" / lab_id
+
+    def append_timeline(self, lab_id: str, entry: dict) -> None:
+        ldir = self._private_dir(self.lab_dir(lab_id))
+        self._append(ldir / "timeline.jsonl", json.dumps(entry, sort_keys=True) + "\n")
+
+    def timeline(self, lab_id: str) -> list[dict]:
+        """Entries in order; a torn last line (crash mid-write) is ignored."""
+        path = self.lab_dir(lab_id) / "timeline.jsonl"
+        self._refuse_symlinks(path)
+        if not path.is_file():
+            return []
+        try:
+            lines = path.read_bytes().decode("utf-8").split("\n")
+        except UnicodeDecodeError:
+            raise CorruptSnapshotError("timeline is not text") from None
+        out = []
+        for n, line in enumerate(lines[:-1], 1):
+            if line.strip():
+                try:
+                    entry = json.loads(line)
+                    if not isinstance(entry, dict):
+                        raise ValueError
+                    out.append(entry)
+                except ValueError:
+                    raise CorruptSnapshotError(f"timeline line {n} unreadable") from None
+        return out
+
+    # -- whole-lab save points (for rewind) ----------------------------------
+
+    def save_checkpoint(self, lab_id: str, data: bytes, *, reason: str, at: str,
+                        devices: dict[str, str], keep: int = 20) -> dict:
+        """Store a .pkt the lab saved of itself, with a manifest; prune old ones."""
+        if not data:
+            raise StoreError("empty save point")
+        cdir = self._private_dir(self._private_dir(self.lab_dir(lab_id)) / "checkpoints")
+        name = at.replace("-", "").replace(":", "")            # 20261201T101409Z
+        if (cdir / f"{name}.pkt").exists():
+            name += f"-{len(list(cdir.glob(name + '*.pkt')))}"
+        manifest = {"name": name, "at": at, "reason": reason, "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data), "devices": dict(sorted(devices.items()))}
+        self._write_atomic_bytes(cdir / f"{name}.pkt", data)
+        self._write_atomic(cdir / f"{name}.json", json.dumps(manifest, sort_keys=True))
+        self._prune_checkpoints(cdir, keep)
+        return manifest
+
+    def checkpoints(self, lab_id: str) -> list[dict]:
+        """Save points, oldest first; unreadable manifests are skipped."""
+        cdir = self.lab_dir(lab_id) / "checkpoints"
+        self._refuse_symlinks(cdir)
+        out = []
+        for m in sorted(cdir.glob("*.json")) if cdir.is_dir() else []:
+            try:
+                d = json.loads(m.read_text(encoding="utf-8"))
+                if _CHECKPOINT.match(d["name"]) and (cdir / f"{d['name']}.pkt").is_file():
+                    out.append(d)
+            except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+                continue
+        return sorted(out, key=lambda d: d["at"])
+
+    def checkpoint_bytes(self, lab_id: str, name: str) -> bytes:
+        """The save point's file, only if it still matches its manifest's fingerprint."""
+        if not _CHECKPOINT.match(name):
+            raise StoreError("not a save point name")
+        cdir = self.lab_dir(lab_id) / "checkpoints"
+        self._refuse_symlinks(cdir / f"{name}.pkt")
+        try:
+            manifest = json.loads((cdir / f"{name}.json").read_text(encoding="utf-8"))
+            data = (cdir / f"{name}.pkt").read_bytes()
+        except (OSError, ValueError, UnicodeDecodeError):
+            raise StoreError("save point is missing or unreadable") from None
+        if hashlib.sha256(data).hexdigest() != manifest.get("sha256"):
+            raise CorruptSnapshotError("save point file doesn't match its fingerprint")
+        return data
+
+    def _prune_checkpoints(self, cdir: Path, keep: int) -> None:
+        """Keep the newest `keep`, plus the newest one of every older hour."""
+        names = sorted(p.stem for p in cdir.glob("*.pkt") if _CHECKPOINT.match(p.stem))
+        older = names[:-keep]                                  # the newest `keep` always stay
+        newest_of_hour = {}
+        for n in names:
+            newest_of_hour[n[:11]] = n                         # 20261201T10 -> newest in that hour
+        for n in older:
+            if newest_of_hour[n[:11]] != n:
+                for ext in (".pkt", ".json"):
+                    (cdir / f"{n}{ext}").unlink(missing_ok=True)
+
+    def _write_atomic_bytes(self, path: Path, data: bytes) -> None:
+        self._refuse_symlinks(path)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def _claimed(self) -> Path:
+        self._claim_root()
+        return self.root
+
     # -- filesystem ----------------------------------------------------------
 
     def _device_dir(self, identity: DeviceIdentity, create: bool = False) -> Path:
@@ -245,15 +385,18 @@ class SnapshotStore:
                        if p.name not in (MARKER, "devices") and not p.name.startswith(f".{MARKER}.")]
             if foreign:
                 raise StoreError(f"{self.root} already holds other files; refusing to take it over")
+        new = not (self.root / MARKER).is_file()
         self._private_dir(self.root)
-        if not (self.root / MARKER).is_file():
+        if new:
             self._write_atomic(self.root / MARKER, "ciscopktrewind snapshot store\n")
+            if not _POSIX:
+                self.private = _windows_make_private(self.root)
 
     def _refuse_symlinks(self, path: Path) -> None:
         """No symlink anywhere from the root down to `path`."""
         p = path
         while True:
-            if p.is_symlink():
+            if p.is_symlink() or _is_junction(p):
                 raise StoreError(f"refusing to follow a symlink inside the store: {p}")
             if p == self.root or p.parent == p:
                 return
@@ -352,3 +495,28 @@ def _from_json(d: dict) -> Snapshot:
         origin=d["origin"],
         taken_at=d["taken_at"],
     )
+
+
+
+def _is_junction(p: Path) -> bool:
+    """Windows directory junctions act like symlinks (Path.is_junction is Python 3.12+)."""
+    check = getattr(p, "is_junction", None)
+    try:
+        return bool(check()) if check else False
+    except OSError:
+        return False
+
+
+def _windows_make_private(root: Path) -> bool:
+    """Owner-only access on Windows: drop inherited permissions, grant only this user.
+    Returns False (reported by `status`) if icacls isn't available or fails."""
+    import subprocess
+    user = os.environ.get("USERNAME")
+    if not user:
+        return False
+    try:
+        r = subprocess.run(["icacls", str(root), "/inheritance:r", "/grant:r", f"{user}:(OI)(CI)F"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0

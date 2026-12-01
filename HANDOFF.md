@@ -95,7 +95,7 @@ one-line install for students (pipx, no venv/cloning); one `setup` command that 
 installs the extension and confirms the connection in plain words; one command to start watching the
 whole open lab (no device names); undo without memorising ids (e.g. `undo R1`); Windows support.
 
-## Next features (NOT greenlit yet: design only until the user says go)
+## Next features (APPROVED 2026-12-01 with all recommendations; build order: 0.1 = H1-H4 + C1-C3, 0.2 = A-G, 0.3 = K + L)
 
 Also requested: **undo for every Packet Tracer interaction**. Plan (designed, awaiting go): `docs/plan-all-in-one.md` (undo vs rewind, full catalogue, save points, easy path, decisions, build order). PCs/servers have serial numbers (PC1 `PTT0810XQ31`), so device identity works for them.
 
@@ -116,6 +116,22 @@ Lab now also has **PC1 (PC-PT)** on SW1 Fa0/3 and **SRV1 (Server-PT)** on SW1 Fa
 - GUI-style changes then restore by writing old values back, each read back identical: wrong IP, wrong gateway, DHCP on then static again, cable unplugged then `lw.createLink(...)` with the same ports and cable type.
 - Server DHCP pool (`DhcpServerMain.getDhcpServerProcessByPortName`) edited then restored. Other services are in Mats2208's `service_js.py`, not measured.
 - Topology readable: devices (name, model, x, y) and links (both ends, cable type). Ignore the hidden "Power Distribution Device0".
+
+### S12 save points: PASS with a different call (2026-12-01, `spikes/spike_save_points.py` + inline runs)
+- `aw.fileSaveAsNoPrompt(path,false)` **retargets the active file** to `path` (FAIL: the student's next Ctrl+S would go to our copy). Never use it for checkpoints.
+- **`aw.fileSaveToBytes()`** returns the whole lab as a JS Array of signed bytes (60 KB lab: 0.3 s) and **leaves the active file unchanged**. Silent save points = these bytes written by us into the private store. Bridge reply cap is 1 MiB: big labs need chunking.
+- `aw.fileOpenFromBytes(...)` exists but rejects every argument shape tried: unusable.
+- Rewind = write the checkpoint to a **copy** file, then `aw.fileOpen(copy)` → `"0"` (OK) in 0.7-1.5 s; the active file becomes the copy; the bridge stays connected.
+- `fileOpen` on a lab with **unsaved changes shows no popup and silently discards them**, so taking a save point first is mandatory.
+- The .pkt keeps the **running-config** (a running-only route came back), so rewind needs no per-device re-apply, just verify. Serial numbers survive reopen.
+- Test lab saved at `labs/test-lab.pkt` (R1, SW1, PC1, SRV1); it's the active file in PT.
+
+### S10 whole-lab read: PASS (2026-12-01, `spikes/spike_lab_read.py`)
+One JS call reads every device (IOS run+VLANs for types 0 router / 1 switch / 16 multilayer?, host IP settings otherwise) and every link: 4 devices = 3.5 KB, median 16 ms, p95 52 ms; 19 devices = 6.1 KB, median 41 ms, p95 68 ms. `d.getType()`: 2911=0, 2960=1, PC-PT=8, Server-PT=9. Config-tab echo into the console: NOT tested (needs a human click in the GUI).
+
+## Release 0.1.0: BUILT (2026-12-01), proof 11/11 on PT (`proof/results/2026-12-01-v0.1.md`)
+New: `setup`/`status` (`pt_setup.py`: finds PT, installs the pinned v0.12.0 extension sha256 d2ef0372... after asking, manual steps if the folder isn't writable), `start` (whole-lab watcher, `lab.py` Watcher + `PTLab.read_lab`), numbered `history`, `undo [DEVICE|N]` (walks back, skips our own undos and rewound changes), `save`, `rewind [TIME|N]` (silent save points via `fileSaveToBytes`, opens a verified copy, checks routers/switches), save points at start / 30 s after a burst (at most every 5 min) / before undo and rewind, kept last 20 + newest per hour. Windows: store in %LOCALAPPDATA% made private with icacls, junctions refused, experimental CI job; NOT claimed until a real Windows + PT run. ADRs 0011-0012. 262 tests.
+Next: 0.2 = CLI session log (plan-cli-log.md, spikes S5-S7 first), then 0.3 = hosts/services/cables precise undo. PyPI release needs the user's PyPI account.
 
 ## When the project is finished: remind the user to turn computer use off
 

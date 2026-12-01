@@ -12,27 +12,28 @@
 
 ## What it does
 
-- **Watches** your routers and switches and saves a snapshot every time a config changes.
-- **Rewinds** a device to any snapshot with one command, then reads it back to **prove** it worked.
-- Works live in **Cisco Packet Tracer**, or with any IOS device by pasting `show running-config`.
+- **Watches** your whole Packet Tracer lab and records every change.
+- **`undo`** takes back one change on a router or switch, then reads it back to **prove** it worked.
+- **`rewind`** takes the whole lab back to a save point, including cables, PCs and added or deleted devices.
+- Also works with any IOS device by pasting `show running-config`.
 
 ## Install
 
 ```bash
 pip install -e '.[pt]'      # from a clone; Python 3.11+
+ciscopktrewind setup        # finds Packet Tracer, installs the extension it needs, connects
 ```
 
-## Use it with Packet Tracer
-
-Open Packet Tracer with the [MCP Control Center](https://github.com/Mats2208/MCP-Packet-Tracer) extension (Extensions → MCP BUILDER), then:
+## Use it
 
 ```bash
-ciscopktrewind pt watch R1 SW1             # save a snapshot whenever a config changes
-ciscopktrewind pt history R1               # list the saved snapshots
-ciscopktrewind pt restore R1 --to 0d335b29 # show the plan, ask, restore, verify
+ciscopktrewind start        # watch the open lab; leave this window open
+ciscopktrewind undo         # undo the last change (or: undo R1, undo 6)
+ciscopktrewind history      # numbered list of changes and save points
+ciscopktrewind rewind       # list save points; then e.g. rewind 18:14
 ```
 
-Add `--dry-run` to see the plan without changing anything.
+`ciscopktrewind status` tells you if everything is connected.
 
 ## Use it with any IOS device
 
@@ -44,13 +45,14 @@ ciscopktrewind plan now.txt --to 3f9a1c --device R1    # commands to paste back
 ## Safe by default
 
 - Shows you the plan and asks before typing anything.
-- Saves the current state first, so a restore can be undone too.
+- Saves the current state first, so an undo or rewind can be taken back too.
+- A rewind opens a copy; your own lab file is never overwritten.
 - Never reboots, erases or saves the device.
 - Hides passwords and keys unless you ask for them.
 
 ## Proven
 
-82 out of 82 restores verified on real Packet Tracer, with up to three mistakes at once. Limits and details: [docs/how-it-works.md](docs/how-it-works.md).
+82 out of 82 restores verified on real Packet Tracer, with up to three mistakes at once, and 11 out of 11 checks on the full watch, undo and rewind flow. Windows support is built but not yet proven. Limits and details: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Thanks
 

@@ -1,6 +1,8 @@
 # Plan: undo for everything in Packet Tracer
 
-**Status: designed, waiting for the user's go-ahead. Nothing here is built yet.**
+**Status: APPROVED 2026-12-01 with all recommendations** (user: "go with all your recommendations, start building"):
+logs stored already redacted; logging on by default with `--no-log`; save points silent only if S12 passes, else copy-on-save + explicit `save`;
+`setup` downloads the pinned, hash-checked extension after asking; Windows built but claimed only after a real-Windows proof run.
 Design by the Fable architecture reviewer (2026-12-01), from measurements on the real lab (spikes 4 and 5). It builds on [plan-cli-log.md](plan-cli-log.md) and follows the rule: **complex inside, easy to install and use.**
 
 ## In plain words
@@ -74,7 +76,7 @@ ciscopktrewind rewind 18:14           # whole lab back to a save point
 - A rewind first saves the current lab, then opens a **copy** of the save point named like `My Lab (rewound to 18-14).pkt`. Your original file is never overwritten, and pressing Ctrl+S can't overwrite a save point.
 - After opening, each router's and switch's running-config is put back from its snapshot and checked, because reopening a file may boot devices from their saved startup-config.
 
-**The make-or-break test (S12):** whether Packet Tracer can save a copy without changing which file you're working on. If it can't, save points are taken only when **you** save your lab, plus an explicit `ciscopktrewind save`. The tool never silently saves your lab under another name.
+**S12 result (2026-12-01): PASS.** `fileSaveToBytes` saves silently without changing your active file; a rewind writes a copy and opens it (0.7-1.5 s); the lab file keeps running-configs; opening discards unsaved changes, so a save point is always taken first. The original test was: whether Packet Tracer can save a copy without changing which file you're working on. If it can't, save points are taken only when **you** save your lab, plus an explicit `ciscopktrewind save`. The tool never silently saves your lab under another name.
 
 ## Decisions for you
 
